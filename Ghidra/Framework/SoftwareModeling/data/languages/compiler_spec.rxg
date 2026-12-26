@@ -110,8 +110,10 @@
               <element name="target">
                 <attribute name="name"/>
               </element>
-            </zeroOrMore>          
-            <element name="pcode"><ref name="pcode_type"/></element>  
+            </zeroOrMore>
+            <optional>          
+              <element name="pcode"><ref name="pcode_type"/></element>
+            </optional>
           </element>
         </zeroOrMore>
         
@@ -399,7 +401,11 @@
         <empty/>
       </element>
       <element name="goto_stack">
-        <empty/>
+        <optional>
+          <attribute name="reversejustify">
+            <ref name="boolean_type"/>
+          </attribute>
+        </optional>
       </element>
       <element name="join">
         <optional>

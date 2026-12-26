@@ -19,6 +19,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeFalse;
+import static org.junit.Assume.assumeTrue;
 
 import java.nio.ByteBuffer;
 import java.util.*;
@@ -267,6 +268,52 @@ public class GdbCommandsTest extends AbstractGdbTraceRmiTest {
 			extractOutSection(out, "---Compiler---"));
 	}
 
+	@Test
+	public void testMips32MemoryMapperAddressForms() throws Exception {
+		runThrowError("""
+				%s
+				python
+				from ghidragdb import arch
+				from ghidratrace.client import Address
+				mapper = arch.compute_memory_mapper('MIPS:LE:32:default')
+				inf = gdb.selected_inferior()
+				cases = [
+				    (0, 0), (0x1d007000, 0x1d007000),
+				    (0x7fffffff, 0x7fffffff), (0x80000000, 0x80000000),
+				    (0x9d007000, 0x9d007000), (0xffffffff, 0xffffffff),
+				    (-0x80000000, 0x80000000), (-0x62ff9000, 0x9d007000),
+				    (-1, 0xffffffff), (0xffffffff80000000, 0x80000000),
+				    (0xffffffff9d007000, 0x9d007000),
+				    (0xffffffffffffffff, 0xffffffff),
+				]
+				for offset, expected in cases:
+				    assert mapper.map(inf, offset) == ('ram', Address('ram', expected)), hex(offset)
+				assert mapper.map(inf, 0xffffffff)[1].extend(2).max == 0x100000000
+				end
+				quit
+				""".formatted(PREAMBLE));
+	}
+
+	@Test
+	public void testMips32MemoryMapperRejectsInvalidOffsets() throws Exception {
+		runThrowError("""
+				%s
+				python
+				from ghidragdb import arch
+				mapper = arch.compute_memory_mapper('MIPS:LE:32:default')
+				for offset in [0x100000000, 0xffffffff7fffffff, 0xfffffffe9d007000,
+				               0x1000000009d007000, -0x80000001, 0x10000000000000000]:
+				    try:
+				        mapper.map(gdb.selected_inferior(), offset)
+				    except ValueError as e:
+				        assert str(e) == f'Invalid MIPS32 address offset: {offset}'
+				    else:
+				        raise AssertionError(f'Accepted invalid offset: {offset:#x}')
+				end
+				quit
+				""".formatted(PREAMBLE));
+	}
+
 	// TODO: Fails for Windows because the Project cannot be closed
 	@Test
 	public void testSave() throws Exception {
@@ -483,6 +530,7 @@ public class GdbCommandsTest extends AbstractGdbTraceRmiTest {
 				kill
 				quit
 				""".formatted(PREAMBLE, addr, target, PLAT.startCmd(), count));
+		waitDomainObjectClosed(projectName("expPrint"));
 		try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
 			tb = new ToyDBTraceBuilder(mdo.get());
 			long snap = Unique.assertOne(tb.trace.getTimeManager().getAllSnapshots()).getKey();
@@ -528,6 +576,7 @@ public class GdbCommandsTest extends AbstractGdbTraceRmiTest {
 				quit
 				""".formatted(PREAMBLE, addr, target, PLAT.startCmd(), count));
 		// The spaces will be left over, but the values should be zeroed
+		waitDomainObjectClosed(projectName("expPrint"));
 		try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
 			tb = new ToyDBTraceBuilder(mdo.get());
 			long snap = Unique.assertOne(tb.trace.getTimeManager().getAllSnapshots()).getKey();
@@ -936,25 +985,27 @@ public class GdbCommandsTest extends AbstractGdbTraceRmiTest {
 	@Test
 	public void testActivateObject() throws Exception {
 		String target = which("expPrint");
-		runThrowError(addr -> """
-				%s
-				ghidra trace connect %s
-				file %s
-				set language c++
-				%s
-				ghidra trace start
-				ghidra trace tx-start "Create Object"
-				ghidra trace create-obj Test.Objects[1]
-				ghidra trace insert-obj Test.Objects[1]
-				ghidra trace tx-commit
-				ghidra trace activate Test.Objects[1]
-				kill
-				quit
-				""".formatted(PREAMBLE, addr, target, PLAT.startCmd()));
-		try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
-			assertSame(mdo.get(), traceManager.getCurrentTrace());
-			assertEquals("Test.Objects[1]",
-				traceManager.getCurrentObject().getCanonicalPath().toString());
+		try (GdbAndConnection conn = startAndConnectGdb()) {
+			conn.execute("""
+					file %s
+					set language c++
+					%s
+					ghidra trace start
+					ghidra trace tx-start "Create Object"
+					ghidra trace create-obj Test.Objects[1]
+					ghidra trace insert-obj Test.Objects[1]
+					ghidra trace tx-commit
+					ghidra trace activate Test.Objects[1]
+					""".formatted(target, PLAT.startCmd()));
+			try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
+				waitForPass(() -> {
+					assertSame(mdo.get(), traceManager.getCurrentTrace());
+					TraceObject object = traceManager.getCurrentObject();
+					assertNotNull(object);
+					assertEquals("Test.Objects[1]", object.getCanonicalPath().toString());
+				});
+			}
+			conn.execute("kill");
 		}
 	}
 

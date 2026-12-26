@@ -38,7 +38,7 @@
     <UL style="list-style-type: none">
       <LI>
 <PRE>
-python3 -m pip install protobuf>=3.20.3
+python3 -m pip install 'protobuf>=3.20.3'
 </PRE>
       </LI>
     </UL>
@@ -435,6 +435,8 @@ target remote [host]:[port]
 
       <LI><B><TT>gdb</TT> command</B>: This works the same as in GDB, though you may want to use
       <TT>gdb-multiarch</TT>.</LI>
+
+	  <LI><B>Run command</B>: This works the same as in GDB but can be any command, e.g. "<tt>load</tt>".</LI>
     </UL>
 
     <H2><A name="rr"></A>rr</H2>

@@ -193,6 +193,22 @@ void InjectPayloadCallfixup::decode(Decoder &decoder)
     throw LowlevelError("<callfixup> is missing <pcode> subtag: "+name);
 }
 
+void InjectPayloadCallfixup::decodeAdditional(Decoder &decoder)
+
+{
+  uint4 elemId = decoder.openElement(ELEM_CALLFIXUP);
+  for(;;) {
+    uint4 subId = decoder.openElement();
+    if (subId == 0) break;
+    if (subId == ELEM_TARGET)
+      targetSymbolNames.push_back(decoder.readString(ATTRIB_NAME));
+    else
+      throw LowlevelError("<callfixup> expecting only <target> tags");
+    decoder.closeElement(subId);
+  }
+  decoder.closeElement(elemId);
+}
+
 InjectPayloadCallother::InjectPayloadCallother(const string &sourceName)
   : InjectPayloadSleigh(sourceName,"unknown",CALLOTHERFIXUP_TYPE)
 {
@@ -396,18 +412,21 @@ InjectPayload *PcodeInjectLibrarySleigh::decodeDynamic(Decoder &decoder)
   int4 id = getPayloadId(type,name);
   if (id < 0 || id >= injection.size())
     throw DecoderError("Invalid dynamic injection");
-  InjectPayload *oldPayload = injection[id];
-  InjectPayload *newPayload;
-  if (oldPayload->getType() == InjectPayload::EXECUTABLEPCODE_TYPE) {
-    newPayload = new ExecutablePcodeDynamic(glb,oldPayload);
+  InjectPayload *payload = injection[id];
+  if (!payload->isDynamic()) {
+    InjectPayload *newPayload;
+    if (payload->getType() == InjectPayload::EXECUTABLEPCODE_TYPE) {
+      newPayload = new ExecutablePcodeDynamic(glb,payload);
+    }
+    else
+      newPayload = new InjectPayloadDynamic(glb,payload);
+    injection[id] = newPayload;
+    delete payload;
+    payload = newPayload;
   }
-  else
-    newPayload = new InjectPayloadDynamic(glb,oldPayload);
-  injection[id] = newPayload;
-  delete oldPayload;
-  newPayload->decode(decoder);
+  payload->decode(decoder);
   decoder.closeElement(subId);
-  return newPayload;
+  return payload;
 }
 
 /// \brief Convert SLEIGH syntax to p-code templates for the given InjectPayload

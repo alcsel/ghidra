@@ -40,6 +40,8 @@ public final class NumericUtilities {
 	private static final Set<Class<? extends Number>> FLOATINGPOINT_TYPES = Set.of(Float.class, Double.class);
 	// @formatter:on
 
+	private static final HexFormat HEX = HexFormat.of();
+
 	private NumericUtilities() {
 	}
 
@@ -227,11 +229,12 @@ public final class NumericUtilities {
 		try {
 
 			// Check size
-			if (new BigInteger(s, radix).compareTo(max) > 0) {
+			BigInteger magnitude = new BigInteger(s, radix);
+			if (magnitude.compareTo(max) > 0) {
 				throw new NumberFormatException(s + " exceeds maximum data type size.");
 			}
 
-			return func.apply(new BigInteger(sign + s, radix));
+			return func.apply(sign.equals("-") ? magnitude.negate() : magnitude);
 		}
 		catch (NumberFormatException e) {
 			// A little hacky, but the message should be complete and report the original string
@@ -246,20 +249,29 @@ public final class NumericUtilities {
 
 	private static BigInteger decodeMagnitude(int p, String s) {
 		// Special case, so it doesn't get chewed by octal parser
-		if ("0".equals(s)) {
+		if (s.length() == p + 1 && s.charAt(p) == '0') {
 			return BigInteger.ZERO;
 		}
+		int radix = 10;
 		if (s.regionMatches(true, p, HEX_PREFIX_X, 0, HEX_PREFIX_X.length())) {
-			return new BigInteger(s.substring(p + HEX_PREFIX_X.length()), 16);
+			p += HEX_PREFIX_X.length();
+			radix = 16;
 		}
-		if (s.regionMatches(true, p, BIN_PREFIX, 0, BIN_PREFIX.length())) {
-			return new BigInteger(s.substring(p + BIN_PREFIX.length()), 2);
+		else if (s.regionMatches(true, p, BIN_PREFIX, 0, BIN_PREFIX.length())) {
+			p += BIN_PREFIX.length();
+			radix = 2;
 		}
 		// Check last, because prefix is shortest.
-		if (s.regionMatches(true, p, OCT_PREFIX, 0, OCT_PREFIX.length())) {
-			return new BigInteger(s.substring(p + OCT_PREFIX.length()), 8);
+		else if (s.regionMatches(true, p, OCT_PREFIX, 0, OCT_PREFIX.length())) {
+			p += OCT_PREFIX.length();
+			radix = 8;
 		}
-		return new BigInteger(s.substring(p), 10);
+
+		// The optional sign was already consumed before the radix prefix.
+		if (s.startsWith("+", p) || s.startsWith("-", p)) {
+			throw new NumberFormatException("Misplaced sign in " + s);
+		}
+		return new BigInteger(s.substring(p), radix);
 	}
 
 	/**
@@ -334,36 +346,44 @@ public final class NumericUtilities {
 	 * {@return a byte converted into a padded hex string}
 	 * 
 	 * @param b the byte
+	 * @deprecated use {@link HexFormat#toHexDigits(byte)} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String toPaddedHexString(byte b) {
-		return "%02x".formatted(b);
+		return HEX.toHexDigits(b);
 	}
 
 	/**
 	 * {@return a short converted into a padded hex string}
 	 * 
 	 * @param s the short
+	 * @deprecated use {@link HexFormat#toHexDigits(short)} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String toPaddedHexString(short s) {
-		return "%04x".formatted(s);
+		return HEX.toHexDigits(s);
 	}
 
 	/**
 	 * {@return an int converted into a padded hex string}
 	 * 
 	 * @param i the int
+	 * @deprecated use {@link HexFormat#toHexDigits(int)} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String toPaddedHexString(int i) {
-		return "%08x".formatted(i);
+		return HEX.toHexDigits(i);
 	}
 
 	/**
 	 * {@return a long converted into a padded hex string}
 	 * 
 	 * @param l the long
+	 * @deprecated use {@link HexFormat#toHexDigits(long)} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String toPaddedHexString(long l) {
-		return "%016x".formatted(l);
+		return HEX.toHexDigits(l);
 	}
 
 	/**
@@ -399,11 +419,13 @@ public final class NumericUtilities {
 	 * @return the double
 	 */
 	public static double unsignedLongToDouble(long val) {
-		double dVal = val & 0x7FFF_FFFF_FFFF_FFFFL;
-		if (val < 0) {
-			dVal += 0x1.0p63;
+		if (val >= 0) {
+			return val;
 		}
-		return dVal;
+		// Halve the unsigned value to fit in a signed long. Preserve a discarded 1 in
+		// the low bit so a value just above a rounding midpoint cannot become a tie.
+		long half = (val >>> 1) | (val & 1);
+		return (double) half * 2;
 	}
 
 	/**
@@ -877,18 +899,11 @@ public final class NumericUtilities {
 		}
 
 		try {
-			byte[] bytes = new byte[characters.length() / 2];
-			for (int i = 0; i < characters.length(); i += 2) {
-				CharSequence bs = characters.subSequence(i, i + 2);
-				bytes[i / 2] = (byte) Integer.parseInt(bs.toString(), 16);
-			}
-			return bytes;
+			return HEX.parseHex(characters);
 		}
-		catch (Exception e) {
-			// tried, but failed
+		catch (IllegalArgumentException e) {
+			return null; // invalid hex characters
 		}
-
-		return null;
 	}
 
 	/**
@@ -896,9 +911,11 @@ public final class NumericUtilities {
 	 *
 	 * @param bytes byte array
 	 * @return hex string representation
+	 * @deprecated use {@link HexFormat#formatHex(byte[])} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String convertBytesToString(byte[] bytes) {
-		return bytes != null ? convertBytesToString(bytes, 0, bytes.length, null) : null;
+		return bytes != null ? HEX.formatHex(bytes) : null;
 	}
 
 	/**
@@ -907,9 +924,17 @@ public final class NumericUtilities {
 	 * @param bytes byte array
 	 * @param delimiter the text between byte strings, {@code null} ok
 	 * @return hex string representation
+	 * @deprecated use {@link HexFormat#ofDelimiter(String)} and
+	 *   {@link HexFormat#formatHex(byte[])} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String convertBytesToString(byte[] bytes, String delimiter) {
-		return bytes != null ? convertBytesToString(bytes, 0, bytes.length, delimiter) : null;
+		if (bytes == null) {
+			return null;
+		}
+		HexFormat hf = delimiter == null || delimiter.isEmpty() ? HEX
+				: HexFormat.ofDelimiter(delimiter);
+		return hf.formatHex(bytes);
 	}
 
 	/**
@@ -920,28 +945,17 @@ public final class NumericUtilities {
 	 * @param len number of bytes to convert
 	 * @param delimiter the text between byte strings, {@code null} ok
 	 * @return hex string representation
+	 * @deprecated use {@link HexFormat#ofDelimiter(String)} and
+	 *   {@link HexFormat#formatHex(byte[], int, int)} instead
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public static String convertBytesToString(byte[] bytes, int start, int len, String delimiter) {
 		if (bytes == null) {
 			return null;
 		}
-		delimiter = Objects.requireNonNullElse(delimiter, "");
-
-		int end = start + len;
-		Objects.checkFromToIndex(start, end, bytes.length);
-
-		StringBuilder sb = new StringBuilder(len * (2 + delimiter.length()));
-		for (int i = start; i < end; i++) {
-			if (!sb.isEmpty()) {
-				sb.append(delimiter);
-			}
-			String s = Integer.toHexString(Byte.toUnsignedInt(bytes[i]));
-			if (s.length() < 2) {
-				sb.append('0');
-			}
-			sb.append(s);
-		}
-		return sb.toString();
+		HexFormat hf = delimiter == null || delimiter.isEmpty() ? HEX
+				: HexFormat.ofDelimiter(delimiter);
+		return hf.formatHex(bytes, start, start + len);
 	}
 
 	/**
@@ -960,11 +974,7 @@ public final class NumericUtilities {
 			if (!sb.isEmpty()) {
 				sb.append(delimiter);
 			}
-			String s = Integer.toHexString(Byte.toUnsignedInt(b));
-			if (s.length() < 2) {
-				sb.append('0');
-			}
-			sb.append(s);
+			sb.append(HEX.toHexDigits(b));
 		}
 		return sb.toString();
 	}

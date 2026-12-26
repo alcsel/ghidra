@@ -1285,7 +1285,8 @@ void Architecture::parseCompilerConfig(DocumentStorage &store)
     else if (subId == ELEM_EVAL_CURRENT_PROTOTYPE)
       decodeProtoEval(decoder);
     else if (subId == ELEM_CALLFIXUP) {
-      pcodeinjectlib->decodeInject(archid+" : compiler spec", "", InjectPayload::CALLFIXUP_TYPE, decoder);
+      string injectName = decoder.peekString(ATTRIB_NAME);
+      pcodeinjectlib->decodeInject(archid+" : compiler spec", injectName, InjectPayload::CALLFIXUP_TYPE, decoder);
     }
     else if (subId == ELEM_CALLOTHERFIXUP) {
       userops.decodeCallOtherFixup(decoder,this);
@@ -1429,6 +1430,7 @@ void Architecture::resetDefaultsInternal(void)
   readonlypropagate = false;
   nan_ignore_all = false;
   nan_ignore_compare = true;	// Ignore only NaN operations associated with floating-point comparisons by default
+  undo_strength_reduction = true;
   alias_block_level = 2;	// Block structs and arrays by default, but not more primitive data-types
   split_datatype_config = OptionSplitDatatypes::option_struct | OptionSplitDatatypes::option_array
       | OptionSplitDatatypes::option_pointer;
@@ -1454,25 +1456,17 @@ Address SegmentedResolver::resolve(uintb val,int4 sz,const Address &point,uintb 
   // In this case the address offset is not fully specified
   // we check if the rest is stored in a context variable
   // (as with near pointers)
-    if (segop->getResolve().space != (AddrSpace *)0) {
+    if (segop->getResolve().space != (AddrSpace *)0 && !point.isInvalid()) {
       uintb base = glb->context->getTrackedValue(segop->getResolve(),point);
-      fullEncoding = (base << 8 * innersz) + (val & calc_mask(innersz));
       vector<uintb> seginput;
       seginput.push_back(base);
       seginput.push_back(val);
-      val = segop->execute(seginput);
-      return Address(spc,AddrSpace::addressToByte(val,spc->getWordSize()));
+      fullEncoding = segop->execute(seginput);
+      return Address(spc,AddrSpace::addressToByte(fullEncoding,spc->getWordSize()));
     }
   }
-  else { // For anything else, consider it a "far" pointer
+  else { // For anything else, consider it a flat pointer
     fullEncoding = val;
-    int4 outersz = segop->getBaseSize();
-    uintb base = (val >> 8*innersz) & calc_mask(outersz);
-    val = val & calc_mask(innersz);
-    vector<uintb> seginput;
-    seginput.push_back(base);
-    seginput.push_back(val);
-    val = segop->execute(seginput);
     return Address(spc,AddrSpace::addressToByte(val,spc->getWordSize()));
   }
   return Address();		// Return invalid address

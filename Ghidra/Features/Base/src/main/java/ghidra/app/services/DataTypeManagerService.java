@@ -26,14 +26,12 @@ import ghidra.program.model.data.*;
 import ghidra.util.HelpLocation;
 
 /**
- * Service to provide list of cycle groups and data types identified as
- * "favorites." Favorites will show up on the popup menu for creating
- * data and defining function return types and parameters.
+ * Service that provides methods for accessing data types.
  */
 //@formatter:off
 @ServiceInfo(
 	defaultProvider = DataTypeManagerPlugin.class, 
-	description = "Service to provide list of cycle groups and data types identified as 'Favorites.'"
+	description = "Service to provide methods for accessing Data Types."
 )
 //@formatter:on
 public interface DataTypeManagerService extends DataTypeQueryService, DataTypeArchiveService {
@@ -130,7 +128,7 @@ public interface DataTypeManagerService extends DataTypeQueryService, DataTypeAr
 
 	/**
 	 * Shows the user a dialog that allows them to choose a data type from a tree of all available
-	 * data types.
+	 * data types.DataTypeManagerDB
 	 * 
 	 * @param selectedPath An optional tree path to select in the tree
 	 * @return A data type chosen by the user
@@ -151,6 +149,8 @@ public interface DataTypeManagerService extends DataTypeQueryService, DataTypeAr
 	 * that might make sense for the given value.
 	 * @param value the value to search for.
 	 * @return the list of enum item names that match the given value
+	 * @deprecated not currently used 
 	 */
+	@Deprecated(since = "12.3", forRemoval = true)
 	public Set<String> getPossibleEquateNames(long value);
 }

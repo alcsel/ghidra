@@ -38,7 +38,9 @@ import ghidra.util.exception.InvalidInputException;
  */
 public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol> {
 
-	private LibraryDB library;
+	// Note: this field is used by read locks and is initialized lazily. This requires the use of
+	// volatile to ensure thread visibility.
+	private volatile LibraryDB library;
 
 	/**
 	 * Constructs a new Library Symbol
@@ -63,7 +65,7 @@ public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol>
 				"\" is not valid for library " + getName());
 		}
 
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 
 			super.setNameAndNamespace(newName, newNamespace, source);
 
@@ -82,7 +84,7 @@ public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol>
 
 	@Override
 	public boolean delete() {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 
 			// Pre-fetch library symbol list to facilitate ordinal reassignments after removal
 			int ordinal = getOrdinal();
@@ -126,8 +128,13 @@ public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol>
 	}
 
 	@Override
+	public Library getLibrary() {
+		return getObject();
+	}
+
+	@Override
 	public Library getObject() {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			if (!refreshIfNeeded()) {
 				return null;
 			}
@@ -146,7 +153,7 @@ public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol>
 	@Override
 	public boolean isValidParent(Namespace parent) {
 		return super.isValidParent(parent) &&
-			SymbolType.LIBRARY.isValidParent(symbolMgr.getProgram(), parent, address, isExternal());
+			SymbolType.LIBRARY.isValidParent(symbolMgr.getProgram(), parent, address);
 	}
 
 	/**
@@ -191,7 +198,7 @@ public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol>
 			return; // ordinal change ignored for UNKNOWN Library
 		}
 
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			checkDeleted();
 			if (ordinal == 0) {
 				// Cannot displace UNKNOWN Library which may reside at ordinal 0
@@ -235,7 +242,7 @@ public class LibrarySymbol extends SymbolDB implements Comparable<LibrarySymbol>
 	 * @throws InvalidInputException if an invalid project file path is specified
 	 */
 	public void setExternalLibraryPath(String libraryPath) throws InvalidInputException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			checkDeleted();
 			if (Library.UNKNOWN.equals(getName())) {
 				libraryPath = null;

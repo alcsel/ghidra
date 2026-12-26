@@ -72,7 +72,9 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	private NamespaceManager namespaceMgr;
 	private VariableStorageManagerDB variableStorageMgr;
 
-	private List<LibrarySymbol> libSymbolList; // unmodifiable; use getLibrarySymbolList() to obtain instance
+	// Note: this field is used by read locks and is initialized lazily. This requires the use of
+	// volatile to ensure thread visibility.
+	private volatile List<LibrarySymbol> libSymbolList; // unmodifiable; use getLibrarySymbolList() to obtain instance
 
 	private OldVariableStorageManagerDB oldVariableStorageMgr; // required for upgrade
 
@@ -528,7 +530,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 				"' and set its new source to DEFAULT.";
 			throw new IllegalArgumentException(msg);
 		}
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			long oldKey = symbol.getKey();
 			Address address = symbol.getAddress();
 			symbolRemoved(symbol, address, symbol.getName(), oldKey, Namespace.GLOBAL_NAMESPACE_ID,
@@ -594,7 +596,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public boolean removeSymbolSpecial(Symbol sym) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			if (sym.getSymbolType() == SymbolType.FUNCTION) {
 				Address addr = sym.getAddress();
 				Function f = (Function) sym.getObject();
@@ -767,7 +769,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public SymbolIterator getSymbolsAsIterator(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RecordIterator iterator = adapter.getSymbols(addr, addr, true);
 			return new SymbolRecordIterator(iterator, true, true);
 		}
@@ -779,7 +781,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public Symbol[] getSymbols(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			Field[] symbolIDs = adapter.getSymbolIDs(addr);
 			if (symbolIDs.length == 0) {
 				if (addr.isMemoryAddress() && refManager.hasReferencesTo(addr)) {
@@ -814,7 +816,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public Symbol[] getUserSymbols(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			Field[] symbolIDs = adapter.getSymbolIDs(addr);
 			if (symbolIDs.length == 0) {
 				return NO_SYMBOLS;
@@ -837,40 +839,41 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		if (namespace == null) {
 			namespace = program.getGlobalNamespace();
 		}
+		try (Closeable _ = lock.read()) {
+			if (isDeletedNamespace(namespace)) {
+				return null;
+			}
+			checkValidNamespaceArgument(namespace);
 
-		if (isDeletedNamespace(namespace)) {
-			return null;
-		}
-		checkValidNamespaceArgument(namespace);
-
-		long namespaceId = namespace.getID();
-
-		try (Closeable c = lock.read()) {
-			DBRecord record = adapter.getSymbolRecord(address, name, namespaceId);
+			DBRecord record = adapter.getSymbolRecord(address, name, namespace.getID());
 			if (record != null) {
 				return cache.getCachedInstance(record);
+			}
+
+			// also check for possible default parameter or local variable symbol
+			if (namespace instanceof Function &&
+				SymbolUtilities.isPossibleDefaultLocalOrParamName(name)) {
+				return searchNamespaceForSymbol(namespace, name, address);
+			}
+
+			// check for default external symbol
+			if (address.isExternalAddress() &&
+				SymbolUtilities.isPossibleDefaultExternalName(name)) {
+				Symbol s = searchNamespaceForSymbol(namespace, name, address);
+				if (s != null) {
+					return s;
+				}
+			}
+
+			// check if name is a default name
+			Symbol symbol = getSymbolForDynamicName(name);
+			if (symbol != null && address.equals(symbol.getAddress()) &&
+				namespace.equals(symbol.getParentNamespace())) {
+				return symbol;
 			}
 		}
 		catch (IOException e) {
 			program.dbError(e);
-		}
-
-		// check for default external symbol
-		if (namespace.isExternal() && SymbolUtilities.isPossibleDefaultExternalName(name)) {
-			return searchNamespaceForSymbol(namespace, name, address);
-		}
-
-		// also check for possible default parameter or local variable symbol
-		if (namespace instanceof Function &&
-			SymbolUtilities.isPossibleDefaultLocalOrParamName(name)) {
-			return searchNamespaceForSymbol(namespace, name, address);
-		}
-
-		// check if name is a default name
-		Symbol symbol = getSymbolForDynamicName(name);
-		if (symbol != null && address.equals(symbol.getAddress()) &&
-			namespace.equals(symbol.getParentNamespace())) {
-			return symbol;
 		}
 		return null;
 	}
@@ -901,7 +904,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public LibrarySymbol getLibrarySymbol(String name) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			for (Symbol s : getSymbols(name)) {
 				if (s.getSymbolType() == SymbolType.LIBRARY) {
 					return (LibrarySymbol) s;
@@ -918,38 +921,42 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		}
 
 		List<Symbol> list = new ArrayList<>();
-		if (isDeletedNamespace(namespace)) {
-			return list;
-		}
-		checkValidNamespaceArgument(namespace);
+		try (Closeable _ = lock.read()) {
 
-		// if name is possible default parameter or local variable name, must do brute force search
-		if (namespace instanceof Function &&
-			SymbolUtilities.isPossibleDefaultLocalOrParamName(name)) {
-			return searchNamespaceForSymbols(name, namespace);
-		}
+			if (isDeletedNamespace(namespace)) {
+				return list;
+			}
 
-		// if the name is a possible default external name, do brute force search
-		if (namespace.isExternal() && SymbolUtilities.isPossibleDefaultExternalName(name)) {
-			return searchNamespaceForSymbols(name, namespace);
-		}
+			checkValidNamespaceArgument(namespace);
 
-		try (Closeable c = lock.read()) {
+			// if name is possible default parameter or local variable name, must do brute force search
+			if (namespace instanceof Function &&
+				SymbolUtilities.isPossibleDefaultLocalOrParamName(name)) {
+				return searchNamespaceForSymbols(name, namespace);
+			}
+
+			// if the name is a possible default external name, do brute force search
+			if (SymbolUtilities.isPossibleDefaultExternalName(name)) {
+				List<Symbol> symbols = searchNamespaceForSymbols(name, namespace);
+				if (!symbols.isEmpty()) {
+					return symbols;
+				}
+			}
+
 			RecordIterator it = adapter.getSymbolsByNameAndNamespace(name, namespace.getID());
 			while (it.hasNext()) {
 				list.add(cache.getCachedInstance(it.next()));
+			}
+
+			// also check if the given name could be a default symbol
+			Symbol symbol = getSymbolForDynamicName(name);
+			if (symbol != null && symbol.getParentNamespace().equals(namespace)) {
+				list.add(symbol);
 			}
 		}
 		catch (IOException e) {
 			program.dbError(e);
 		}
-
-		// also check if the given name could be a default symbol
-		Symbol symbol = getSymbolForDynamicName(name);
-		if (symbol != null && symbol.getParentNamespace().equals(namespace)) {
-			list.add(symbol);
-		}
-
 		return list;
 	}
 
@@ -1004,11 +1011,14 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		}
 
 		// if the name is a possible default external name, do brute force search
-		if (namespace.isExternal() && SymbolUtilities.isPossibleDefaultExternalName(name)) {
-			return searchNamespaceForFirstSymbol(name, namespace, test);
+		if (SymbolUtilities.isPossibleDefaultExternalName(name)) {
+			Symbol s = searchNamespaceForFirstSymbol(name, namespace, test);
+			if (s != null) {
+				return s;
+			}
 		}
 
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RecordIterator it = adapter.getSymbolsByNameAndNamespace(name, namespace.getID());
 			while (it.hasNext()) {
 				SymbolDB symbol = cache.getCachedInstance(it.next());
@@ -1036,16 +1046,17 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * @param extLabel external original import name
 	 * @return external symbol iterator
 	 */
+	@Override
 	public SymbolIterator getExternalSymbolByOriginalImportName(Library library, String extLabel) {
-		if (library != null) {
-			checkValidNamespaceArgument(library);
-		}
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
+			if (library != null) {
+				checkValidLibrary(library);
+			}
 			long matchLibraryId = library != null ? library.getID() : -1;
 			RecordIterator recordIter = adapter.getExternalSymbolsByOriginalImportName(extLabel);
 			return new SymbolRecordConstraintIterator(recordIter, rec -> {
 				if (matchLibraryId > 0) {
-					long parentId = rec.getLongValue(SymbolDatabaseAdapter.SYMBOL_PARENT_ID_COL);
+					long parentId = rec.getLongValue(SymbolDatabaseAdapter.SYMBOL_LIBRARY_ID_COL);
 					if (parentId == matchLibraryId) {
 						return true;
 					}
@@ -1073,10 +1084,10 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		if (extProgAddr == null || !extProgAddr.isLoadedMemoryAddress()) {
 			return SymbolIterator.EMPTY_ITERATOR;
 		}
-		if (library != null) {
-			checkValidNamespaceArgument(library);
-		}
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
+			if (library != null) {
+				checkValidLibrary(library);
+			}
 			long matchLibraryId = library != null ? library.getID() : -1;
 			RecordIterator recordIter = adapter.getExternalSymbolsByMemoryAddress(extProgAddr);
 			return new SymbolRecordConstraintIterator(recordIter, rec -> {
@@ -1100,11 +1111,13 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public Namespace getNamespace(String name, Namespace namespace) {
-		List<Symbol> symbols = getSymbols(name, namespace);
-		for (Symbol symbol : symbols) {
-			SymbolType symbolType = symbol.getSymbolType();
-			if (symbolType.isNamespace() && !symbolType.allowsDuplicates()) {
-				return (Namespace) symbol.getObject();
+		try (Closeable _ = lock.read()) {
+			List<Symbol> symbols = getSymbols(name, namespace);
+			for (Symbol symbol : symbols) {
+				SymbolType symbolType = symbol.getSymbolType();
+				if (symbolType.isNamespace() && !symbolType.allowsDuplicates()) {
+					return (Namespace) symbol.getObject();
+				}
 			}
 		}
 		return null;
@@ -1112,16 +1125,30 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public SymbolIterator getSymbols(Namespace namespace) {
-		if (isDeletedNamespace(namespace)) {
-			return SymbolIterator.EMPTY_ITERATOR;
+		try (Closeable _ = lock.read()) {
+			if (isDeletedNamespace(namespace)) {
+				return SymbolIterator.EMPTY_ITERATOR;
+			}
+			checkValidNamespaceArgument(namespace);
+			return getSymbols(namespace.getID());
 		}
-		checkValidNamespaceArgument(namespace);
-		return getSymbols(namespace.getID());
+	}
+
+	@Override
+	public SymbolIterator getSymbols(Library library) {
+		try (Closeable _ = lock.read()) {
+			RecordIterator it = adapter.getSymbolsByLibrary(library.getID());
+			return new SymbolRecordIterator(it, false, true);
+		}
+		catch (IOException e) {
+			program.dbError(e);
+		}
+		return null;
 	}
 
 	@Override
 	public SymbolIterator getSymbols(long namespaceID) {
-		try {
+		try (Closeable _ = lock.read()) {
 			RecordIterator it = adapter.getSymbolsByNamespace(namespaceID);
 			return new SymbolRecordIterator(it, false, true);
 		}
@@ -1133,7 +1160,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public SymbolIterator getSymbols(String name) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			SymbolIterator symIter = new SymbolNameRecordIterator(name);
 			if (!symIter.hasNext()) {
 				Symbol symbol = getSymbolForDynamicName(name);
@@ -1149,7 +1176,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public SymbolIterator scanSymbolsByName(String startName) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			return new SymbolNameScanningIterator(startName);
 		}
 		catch (IOException e) {
@@ -1168,7 +1195,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 			return symbols.length > 0 ? symbols[0] : null;
 		}
 
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			DBRecord record = adapter.getPrimarySymbol(addr);
 			if (record != null) {
 				return cache.getCachedInstance(record);
@@ -1215,7 +1242,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * @param space address space
 	 * @return maximum symbol address within space or null if none are found.
 	 */
-	public Address getMaxSymbolAddress(AddressSpace space) {
+	private Address getMaxSymbolAddress(AddressSpace space) {
 		try {
 			return adapter.getMaxSymbolAddress(space);
 		}
@@ -1230,7 +1257,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * 
 	 * @return the address
 	 */
-	public Address getNextExternalSymbolAddress() {
+	private Address getNextExternalSymbolAddress() {
 		int extID = 1;
 		Address maxAddr = getMaxSymbolAddress(AddressSpace.EXTERNAL_SPACE);
 		if (maxAddr != null) {
@@ -1379,7 +1406,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public LabelHistory[] getLabelHistory(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			ArrayList<LabelHistory> list = new ArrayList<>();
 			RecordIterator iter = historyAdapter.getRecordsByAddress(addrMap.getKey(addr, false));
 			while (iter.hasNext()) {
@@ -1402,7 +1429,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public void invalidateCache(boolean all) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			variableStorageMgr.invalidateCache(all);
 			libSymbolList = null;
 			cache.invalidate();
@@ -1419,7 +1446,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * @param newAddr the new symbol memory address
 	 */
 	public void moveSymbolsAt(Address oldAddr, Address newAddr) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			long oldAddrKey = addrMap.getKey(oldAddr, false);
 			if (oldAddrKey != AddressMap.INVALID_ADDRESS_KEY) {
 				invalidateCache(true);
@@ -1482,7 +1509,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * @param namespaceID ID of namespace being removed
 	 */
 	public void namespaceRemoved(long namespaceID) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			try {
 				ArrayList<SymbolDB> symbols = new ArrayList<>();
 				RecordIterator iter = adapter.getSymbolsByNamespace(namespaceID);
@@ -1746,7 +1773,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 				return true;
 			}
 
-			try (Closeable c = lock.read()) {
+			try (Closeable _ = lock.read()) {
 				while (nextSymbol == null && (forward ? it.hasNext() : it.hasPrevious())) {
 					DBRecord rec = forward ? it.next() : it.previous();
 					Symbol sym = cache.getCachedInstance(rec);
@@ -1803,7 +1830,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 				return true;
 			}
 
-			try (Closeable c = lock.read()) {
+			try (Closeable _ = lock.read()) {
 				while (nextSymbol == null && (forward ? it.hasNext() : it.hasPrevious())) {
 					DBRecord rec = forward ? it.next() : it.previous();
 					if (predicate == null || predicate.test(rec)) {
@@ -2049,7 +2076,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	@Override
 	public Namespace getNamespace(Address addr) {
 		if (addr instanceof OldGenericNamespaceAddress) {
-// TODO: Should not be needed for upgrade
+// Should not be needed for upgrade
 			throw new AssertException();
 //			Symbol sym = getSymbol(((OldGenericNamespaceAddress)addr).getNamespaceID());
 //			if (sym != null) {
@@ -2132,7 +2159,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public Symbol getExternalSymbol(String name) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			SymbolIterator it = getExternalSymbols(name);
 			if (it.hasNext()) {
 				return it.next();
@@ -2143,7 +2170,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	@Override
 	public SymbolIterator getExternalSymbols(String name) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			SymbolIterator symIter = new ExternalSymbolNameRecordIterator(name);
 			return symIter;
 		}
@@ -2232,7 +2259,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	}
 
 	public void replaceDataTypes(Map<Long, Long> dataTypeReplacementMap) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			RecordIterator it = adapter.getSymbols();
 			while (it.hasNext()) {
 				DBRecord rec = it.next();
@@ -2284,7 +2311,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 			return;
 		}
 		Set<Address> primaryFixups = new HashSet<>();
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			invalidateCache(true);
 			Address lastAddress = fromAddr.add(length - 1);
 			AddressRange range = new AddressRangeImpl(fromAddr, lastAddress);
@@ -2454,7 +2481,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	public void deleteAddressRange(Address startAddr, Address endAddr, TaskMonitor monitor)
 			throws CancelledException {
 		AddressRange.checkValidRange(startAddr, endAddr);
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			invalidateCache(true);
 			Set<Address> notDeletedSet = adapter.deleteAddressRange(startAddr, endAddr, monitor);
 			historyAdapter.deleteAddressRange(startAddr, endAddr, addrMap, notDeletedSet, monitor);
@@ -2611,9 +2638,8 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 			throw new IllegalArgumentException("Invalid symbol type for variable: " + type);
 		}
 
-		checkValidNamespaceArgument(function);
-
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
+			checkValidNamespaceArgument(function);
 			source = adjustSourceTypeIfNecessary(name, type, source, storage);
 			Address varAddr = variableStorageMgr.getVariableStorageAddress(storage, true);
 			DBRecord record =
@@ -2674,11 +2700,11 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 			return (GhidraClass) namespace;
 		}
 
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 
 			checkValidNamespaceArgument(namespace);
 
-			if (namespace.isGlobal() || namespace.isLibrary()) {
+			if (namespace.isGlobal()) {
 				throw new IllegalArgumentException(
 					"May not convert namespace to class: " + namespace.getName(true));
 			}
@@ -2718,7 +2744,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	public Namespace getOrCreateNameSpace(Namespace parent, String name, SourceType source)
 			throws DuplicateNameException, InvalidInputException {
 
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 
 			checkValidNamespaceArgument(parent);
 
@@ -2760,17 +2786,17 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 */
 	public LibrarySymbol createLibrarySymbol(String name, String pathname, SourceType source)
 			throws DuplicateNameException, InvalidInputException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			DBRecord record = doCreateBasicSymbolRecord(name, null, Address.NO_ADDRESS,
 				SymbolType.LIBRARY, false, source, true);
-			
+
 			List<LibrarySymbol> librarySymbolList = new ArrayList<>(getLibrarySymbolList());
 			int ordinal = librarySymbolList.size();
-			if (Library.UNKNOWN.equals(name)) { 
+			if (Library.UNKNOWN.equals(name)) {
 				// UNKNOWN Library always assigned ordinal of 0
 				ordinal = 0;
 			}
-			
+
 			LibrarySymbol newLibSymbol = new LibrarySymbol(this, record);
 			LibrarySymbol.setRecordFields(record, ordinal, pathname);
 			adapter.updateSymbolRecord(record);
@@ -2778,7 +2804,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 			librarySymbolList.add(ordinal, newLibSymbol);
 			assignLibraryOrdinals(librarySymbolList, true);
-			
+
 			symbolAdded(newLibSymbol);
 			return newLibSymbol;
 		}
@@ -2809,7 +2835,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	public List<LibrarySymbol> getLibrarySymbolList() {
 		List<LibrarySymbol> list = libSymbolList;
 		if (list == null) {
-			try (Closeable c = lock.read()) {
+			try (Closeable _ = lock.read()) {
 				list = buildLibrarySymbolList();
 				libSymbolList = list;
 			}
@@ -2860,7 +2886,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		}
 		assignLibraryOrdinals(libSymList, false);
 	}
-	
+
 	/**
 	 * Update library symbol ordinal to reflect current placement within ordered list.
 	 * The cached {@code libSymbolList} will be updated to refer to the list instance provided.
@@ -2938,7 +2964,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 */
 	ClassSymbol createClassSymbol(String name, Namespace parent, SourceType source,
 			boolean checkForDuplicates) throws DuplicateNameException, InvalidInputException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			DBRecord record = doCreateBasicSymbolRecord(name, parent, Address.NO_ADDRESS,
 				SymbolType.CLASS, false, source, checkForDuplicates);
 			adapter.updateSymbolRecord(record);
@@ -2972,7 +2998,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 */
 	NamespaceSymbol createNamespaceSymbol(String name, Namespace parent, SourceType source,
 			boolean checkForDuplicates) throws DuplicateNameException, InvalidInputException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			DBRecord record = doCreateBasicSymbolRecord(name, parent, Address.NO_ADDRESS,
 				SymbolType.NAMESPACE, false, source, checkForDuplicates);
 			adapter.updateSymbolRecord(record);
@@ -3038,11 +3064,12 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	}
 
 	/**
-	 * Internal method for creating external data/code symbol.
+	 * Internal method for creating external data/code symbol using the next available external
+	 * address. This method is used to create a completely new external location.
 	 * <p>
 	 * NOTE: Any name conflict concerns must be checked before invoking this method. 
+	 * @param library the library containing with this external symbol
 	 * 
-	 * @param addr the address for the new symbol
 	 * @param name the name of the new symbol
 	 * @param namespace the namespace for the new symbol (null may be specified for global
 	 *            namespace)
@@ -3053,25 +3080,51 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * @throws IOException if IO error occurs
 	 * @throws InvalidInputException if the name contains illegal characters (i.e. space)
 	 */
-	public CodeSymbol createExternalCodeSymbol(Address addr, String name, Namespace namespace,
-			SourceType source, String originalImportName, Address externalProgramAddress)
-			throws IOException, InvalidInputException {
-		if (!addr.isExternalAddress()) {
+	public CodeSymbol createExternalCodeSymbol(Library library, String name,
+			Namespace namespace, SourceType source, String originalImportName,
+			Address externalProgramAddress) throws IOException, InvalidInputException {
+		lock.expectWriteLock();
+		Address externalSpaceAddress = getNextExternalSymbolAddress();
+		return createExternalCodeSymbol(library, externalSpaceAddress, name, namespace, source,
+			originalImportName, externalProgramAddress);
+	}
+
+	/**
+	 * Internal method for creating external data/code symbol using a given external address.
+	 * <p>
+	 * NOTE: Any name conflict concerns must be checked before invoking this method. 
+	 * @param library the library containing with this external symbol
+	 * 
+	 * @param externalSpaceAddress the address for the new symbol
+	 * @param name the name of the new symbol
+	 * @param namespace the namespace for the new symbol (null may be specified for global
+	 *            namespace)
+	 * @param source the SourceType of the new symbol
+	 * @param externalProgramAddress associated external program memory address (may be null) 
+	 * @param originalImportName  original imported name (i.e., mangled name)
+	 * @return the new symbol
+	 * @throws IOException if IO error occurs
+	 * @throws InvalidInputException if the name contains illegal characters (i.e. space)
+	 */
+	public CodeSymbol createExternalCodeSymbol(Library library, Address externalSpaceAddress,
+			String name, Namespace namespace, SourceType source, String originalImportName,
+			Address externalProgramAddress) throws IOException, InvalidInputException {
+		lock.expectWriteLock();
+		checkValidLibrary(library);
+		if (!externalSpaceAddress.isExternalAddress()) {
 			throw new IllegalArgumentException("External address required");
 		}
-		if (!namespace.isExternal()) {
-			throw new IllegalArgumentException("External namespace required");
-		}
-		if (externalProgramAddress != null && !externalProgramAddress.isLoadedMemoryAddress()) {
-			throw new IllegalArgumentException("Memory address required for external program");
-		}
+		checkExternalAddress(externalProgramAddress);
 		try {
-			DBRecord record = doCreateBasicSymbolRecord(name, namespace, addr, SymbolType.LABEL,
-				true, source, false);
-			MemorySymbol.setExternalFields(record, originalImportName, externalProgramAddress);
+			DBRecord record =
+				doCreateBasicSymbolRecord(name, namespace, externalSpaceAddress, SymbolType.LABEL,
+					true, source, false);
+			MemorySymbol.setExternalFields(record, library, originalImportName,
+				externalProgramAddress);
 			adapter.updateSymbolRecord(record);
 
-			CodeSymbol newSymbol = new CodeSymbol(this, addr, record, record.getKey());
+			CodeSymbol newSymbol =
+				new CodeSymbol(this, externalSpaceAddress, record, record.getKey());
 			cache.add(newSymbol);
 
 			symbolAdded(newSymbol);
@@ -3083,11 +3136,12 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	}
 
 	/**
-	 * Internal method for creating external function symbol.
+	 * Internal method for creating external function symbol using the next available external
+	 * address.
 	 * <p>
 	 * NOTE: Any name conflict concerns must be checked before invoking this method. 
+	 * @param library the library containing this external symbol
 	 * 
-	 * @param addr the address for the new symbol
 	 * @param name the name of the new symbol
 	 * @param namespace the namespace for the new symbol (null may be specified for global
 	 *            namespace)
@@ -3098,24 +3152,59 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 	 * @throws IOException if IO error occurs
 	 * @throws InvalidInputException if the name contains illegal characters (i.e. space)
 	 */
-	public FunctionSymbol createExternalFunctionSymbol(Address addr, String name,
-			Namespace namespace, SourceType source, String originalImportName,
+	public FunctionSymbol createExternalFunctionSymbol(Library library,
+			String name, Namespace namespace, SourceType source, String originalImportName,
 			Address externalProgramAddress) throws IOException, InvalidInputException {
-		if (!addr.isExternalAddress()) {
+		lock.expectWriteLock();
+		Address externalSpaceAddress = getNextExternalSymbolAddress();
+		return createExternalFunctionSymbol(library, externalSpaceAddress, name, namespace, source,
+			originalImportName, externalProgramAddress);
+	}
+
+	/**
+	 * Internal method for creating external function symbol using a given external address. This
+	 * methods is used when converting a label external location to a function external location
+	 * <p>
+	 * NOTE: Any name conflict concerns must be checked before invoking this method. 
+	 * @param library the library containing this external symbol
+	 * 
+	 * @param externalSpaceAddress the address for the new symbol
+	 * @param name the name of the new symbol
+	 * @param namespace the namespace for the new symbol (null may be specified for global
+	 *            namespace)
+	 * @param source the SourceType of the new symbol
+	 * @param externalProgramAddress associated external program memory address (may be null) 
+	 * @param originalImportName  original imported name (i.e., mangled name)
+	 * @return the new symbol
+	 * @throws IOException if IO error occurs
+	 * @throws InvalidInputException if the name contains illegal characters (i.e. space)
+	 */
+	public FunctionSymbol createExternalFunctionSymbol(Library library,
+			Address externalSpaceAddress, String name, Namespace namespace, SourceType source,
+			String originalImportName,
+			Address externalProgramAddress) throws IOException, InvalidInputException {
+		if (!externalSpaceAddress.isExternalAddress()) {
 			throw new IllegalArgumentException("External address required");
 		}
-		if (externalProgramAddress != null && !externalProgramAddress.isLoadedMemoryAddress()) {
-			throw new IllegalArgumentException("Memory address required for external program");
-		}
+		lock.expectWriteLock();
+		checkValidLibrary(library);
+
+		checkExternalAddress(externalProgramAddress);
 		try {
-			DBRecord record = doCreateBasicSymbolRecord(name, namespace, addr, SymbolType.FUNCTION,
+			DBRecord record = doCreateBasicSymbolRecord(name, namespace, externalSpaceAddress,
+				SymbolType.FUNCTION,
 				true, source, false);
-			MemorySymbol.setExternalFields(record, originalImportName, externalProgramAddress);
+			MemorySymbol.setExternalFields(record, library, originalImportName,
+				externalProgramAddress);
 			adapter.updateSymbolRecord(record);
 
-			FunctionSymbol newSymbol = new FunctionSymbol(this, addr, record);
+			FunctionSymbol newSymbol = new FunctionSymbol(this, externalSpaceAddress, record);
 			cache.add(newSymbol);
 			symbolAdded(newSymbol);
+
+			FunctionManagerDB functionMgr = getFunctionManager();
+			functionMgr.createExternalFunction(newSymbol);
+
 			return newSymbol;
 		}
 		catch (DuplicateNameException e) {
@@ -3137,7 +3226,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 			throw new IllegalArgumentException("Invalid memory address: " + addr);
 		}
 
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			namespace = validateNamespace(namespace, addr, SymbolType.LABEL);
 			source = validateSource(source, name, addr, SymbolType.LABEL);
 			name = validateName(name, source);
@@ -3186,6 +3275,7 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		if (!addr.isMemoryAddress()) {
 			throw new IllegalArgumentException("memory address required");
 		}
+		lock.expectWriteLock();
 
 		namespace = validateNamespace(namespace, addr, SymbolType.FUNCTION);
 		source = validateSource(source, name, addr, SymbolType.FUNCTION);
@@ -3371,40 +3461,38 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 			throw new IllegalArgumentException(
 				"Invalid address specified for new " + type + " symbol: " + addr);
 		}
-
-		boolean isExternal = isExternal(type, addr, parentNamespace);
-
-		if (!type.isValidParent(program, parentNamespace, addr, isExternal)) {
-			throw new InvalidInputException("Invalid parent namespace specified " + "for new " +
+		if (!type.isValidParent(program, parentNamespace, addr)) {
+			throw new InvalidInputException("Invalid parent namespace specified for new " +
 				type + " symbol: " + parentNamespace.getName(true));
 		}
 	}
 
-	private boolean isExternal(SymbolType type, Address addr, Namespace parentNamespace) {
-		if (type == SymbolType.LABEL || type == SymbolType.FUNCTION) {
-			return addr.isExternalAddress();
-		}
-		return parentNamespace.isExternal();
-	}
-
 	@Override
 	public Symbol getClassSymbol(String name, Namespace namespace) {
-		return getSpecificSymbol(name, namespace, SymbolType.CLASS);
+		try (Closeable _ = lock.read()) {
+			return getSpecificSymbol(name, namespace, SymbolType.CLASS);
+		}
 	}
 
 	@Override
 	public Symbol getParameterSymbol(String name, Namespace namespace) {
-		return getSpecificSymbol(name, namespace, SymbolType.PARAMETER);
+		try (Closeable _ = lock.read()) {
+			return getSpecificSymbol(name, namespace, SymbolType.PARAMETER);
+		}
 	}
 
 	@Override
 	public Symbol getLocalVariableSymbol(String name, Namespace namespace) {
-		return getSpecificSymbol(name, namespace, SymbolType.LOCAL_VAR);
+		try (Closeable _ = lock.read()) {
+			return getSpecificSymbol(name, namespace, SymbolType.LOCAL_VAR);
+		}
 	}
 
 	@Override
 	public Symbol getNamespaceSymbol(String name, Namespace namespace) {
-		return getSpecificSymbol(name, namespace, SymbolType.NAMESPACE);
+		try (Closeable _ = lock.read()) {
+			return getSpecificSymbol(name, namespace, SymbolType.NAMESPACE);
+		}
 	}
 
 	@Override
@@ -3439,6 +3527,19 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 		}
 	}
 
+	public void checkValidLibrary(Library library) throws IllegalArgumentException {
+		if (!isMyLibrary(library)) {
+			throw new IllegalArgumentException(
+				"Library is from a different program instance: " + library.getName());
+		}
+	}
+
+	boolean isMyLibrary(Library library) {
+		Symbol librarySymbol = library.getSymbol();
+		return librarySymbol != null && !librarySymbol.isDeleted() &&
+			(librarySymbol.getProgram() == getProgram());
+	}
+
 	boolean isMyNamespace(Namespace namespace) {
 		Symbol newNamespaceSymbol = namespace.getSymbol();
 		return newNamespaceSymbol != null && !newNamespaceSymbol.isDeleted() &&
@@ -3452,6 +3553,22 @@ public class SymbolManager implements SymbolTable, ProgramDBModule {
 
 	Symbol getSymbol(DBRecord rec) {
 		return cache.getCachedInstance(rec);
+	}
+
+	public void checkExternalAddress(Address extAddr) throws InvalidInputException {
+		if (extAddr != null) {
+			if (!extAddr.isLoadedMemoryAddress()) {
+				throw new InvalidInputException("Invalid memory address: " + extAddr);
+			}
+			AddressSpace space = extAddr.getAddressSpace();
+			if (space.isOverlaySpace()) {
+				throw new InvalidInputException("Overlay address not permitted");
+			}
+			if (!space.equals(program.getAddressFactory().getAddressSpace(space.getName()))) {
+				throw new InvalidInputException(
+					"Memory address not defined for program: " + extAddr);
+			}
+		}
 	}
 
 	private class SymbolFactory implements DbFactory<SymbolDB> {

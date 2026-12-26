@@ -76,7 +76,7 @@ extern void print_data(ostream &s,uint1 *buffer,int4 size,const Address &baseadd
 //extern void print_char(ostream &s,int4 onechar);
 //extern bool print_string(ostream &s,uint1 *buffer,int4 size);
 
-/// Specializations of the core meta-types.  Each enumeration is associated with a specific #type_metatype.
+/// Specializations of the core meta-types.  Each enumeration is associated with a specific type_metatype.
 /// Ordering is important: The lower the number, the more \b specific the data-type, affecting propagation.
 enum sub_metatype {
   SUB_VOID = 23,		///< Compare as a TYPE_VOID
@@ -281,6 +281,7 @@ public:
   void encodeRef(Encoder &encoder) const;	///< Encode a reference of \b this to a stream
   bool isPieceStructured(void) const;		///< Does \b this data-type consist of separate pieces?
   bool isPrimitiveWhole(void) const;		///< Is \b this made up of a single primitive
+  bool isArrayAt(int8 off) const;		///< Is there an array starting at the given offset within \b this
   bool nearestArrayedComponent(int8 off,uint4 arrayHint,int8 *newoff) const;
   bool testForArraySlack(int8 off);	///< Test if an \e out-of-bounds offset makes sense as array slack
   Datatype *findSmallestContainer(int8 off,int8 sz,int8 *newoff);	///< Find the smallest component containing the given range

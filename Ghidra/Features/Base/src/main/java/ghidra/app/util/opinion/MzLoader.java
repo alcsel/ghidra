@@ -68,7 +68,7 @@ public class MzLoader extends AbstractLibrarySupportLoader {
 		}
 		MzExecutable mz = new MzExecutable(provider);
 		OldDOSHeader header = mz.getHeader();
-		if (header.isDosSignature() && !isPeOrNe(provider)) {
+		if (header.isDosSignature() && !isPe(provider) && !isNe(provider)) {
 			List<QueryResult> results =
 				QueryOpinionService.query(getName(), "" + header.e_magic(), null);
 			for (QueryResult result : results) {
@@ -131,25 +131,34 @@ public class MzLoader extends AbstractLibrarySupportLoader {
 	}
 
 	/**
-	 * {@return true if the given {@link ByteProvider} contains a PE or NE binary}
+	 * {@return true if the given {@link ByteProvider} contains a PE binary}
 	 * 
 	 * @param provider The {@link ByteProvider} to check
 	 */
-	private boolean isPeOrNe(ByteProvider provider) {
+	private boolean isPe(ByteProvider provider) {
 		try {
-			new PortableExecutable(provider, SectionLayout.FILE, false, false);
-			return true;
+			PortableExecutable pe =
+				new PortableExecutable(provider, SectionLayout.FILE, false, false);
+			return pe.getNTHeader() != null;
 		}
 		catch (IOException e) {
-			try {
-				new NewExecutable(provider, null);
-				return true;
-			}
-			catch (IOException e2) {
-				// fall through
-			}
+			return false;
 		}
-		return false;
+	}
+
+	/**
+	 * {@return true if the given {@link ByteProvider} contains an NE binary}
+	 * 
+	 * @param provider The {@link ByteProvider} to check
+	 */
+	private boolean isNe(ByteProvider provider) {
+		try {
+			NewExecutable ne = new NewExecutable(provider, null);
+			return ne.getWindowsHeader() != null;
+		}
+		catch (IOException e) {
+			return false;
+		}
 	}
 
 	/**
@@ -218,8 +227,12 @@ public class MzLoader extends AbstractLibrarySupportLoader {
 			knownSegments.add(space.getAddress((INITIAL_SEGMENT_VAL + header.e_cs()) & 0xffff, 0));
 		}
 		// Allocate an initialized memory block for each segment we know about
-		int endOffset = pagesToBytes(Short.toUnsignedInt(header.e_cp()) - 1) +
-			Short.toUnsignedInt(header.e_cblp());
+		// e_cblp is the number of bytes used in the last page; 0 means the whole page is used
+		int endOffset = pagesToBytes(Short.toUnsignedInt(header.e_cp()));
+		int bytesOnLastPage = Short.toUnsignedInt(header.e_cblp());
+		if (bytesOnLastPage != 0) {
+			endOffset -= pagesToBytes(1) - bytesOnLastPage;
+		}
 		if (endOffset > reader.length()) {
 			log.appendMsg(
 				"File is 0x%x bytes but header reports 0x%x".formatted(reader.length(), endOffset));

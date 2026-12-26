@@ -18,7 +18,7 @@ package agent.lldb.rmi;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
-import static org.junit.Assume.assumeFalse;
+import static org.junit.Assume.*;
 
 import java.nio.ByteBuffer;
 import java.util.*;
@@ -415,7 +415,7 @@ public class LldbCommandsTest extends AbstractLldbTraceRmiTest {
 			long snap = Unique.assertOne(tb.trace.getTimeManager().getAllSnapshots()).getKey();
 
 			String xout = extractOutSectionWithPrompt(out, "---Dump---");
-			MemDump dump = parseHexDump(xout.substring(xout.indexOf("0x")));
+			MemDump dump = parseHexDump(xout.substring(xout.indexOf("0x"), xout.lastIndexOf(0xa)));
 			Arrays.fill(dump.data(), 0, 5, (byte) 0);
 			ByteBuffer buf = ByteBuffer.allocate(dump.data().length);
 			tb.trace.getMemoryManager().getBytes(snap, tb.addr(dump.address()), buf);
@@ -443,6 +443,7 @@ public class LldbCommandsTest extends AbstractLldbTraceRmiTest {
 				kill
 				quit
 				""".formatted(PREAMBLE, addr, getSpecimenPrint(), PLAT.intReg(), PLAT.floatReg()));
+		waitDomainObjectClosed(projectName("expPrint"));
 		try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
 			tb = new ToyDBTraceBuilder(mdo.get());
 			long snap = Unique.assertOne(tb.trace.getTimeManager().getAllSnapshots()).getKey();
@@ -504,6 +505,7 @@ public class LldbCommandsTest extends AbstractLldbTraceRmiTest {
 				quit
 				""".formatted(PREAMBLE, addr, getSpecimenPrint(), PLAT.intReg(), PLAT.floatReg()));
 		// The spaces will be left over, but the values should be zeroed
+		waitDomainObjectClosed(projectName("expPrint"));
 		try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
 			tb = new ToyDBTraceBuilder(mdo.get());
 			long snap = Unique.assertOne(tb.trace.getTimeManager().getAllSnapshots()).getKey();
@@ -949,24 +951,26 @@ public class LldbCommandsTest extends AbstractLldbTraceRmiTest {
 
 	//@Test
 	public void testActivateObject() throws Exception {
-		runThrowError(addr -> """
-				%s
-				ghidra trace connect %s
-				file %s
-				process launch --stop-at-entry
-				ghidra trace start
-				ghidra trace tx-start "Create Object"
-				ghidra trace create-obj Test.Objects[1]
-				ghidra trace insert-obj Test.Objects[1]
-				ghidra trace tx-commit
-				ghidra trace activate Test.Objects[1]
-				kill
-				quit
-				""".formatted(PREAMBLE, addr, getSpecimenPrint()));
-		try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
-			assertSame(mdo.get(), traceManager.getCurrentTrace());
-			assertEquals("Test.Objects[1]",
-				traceManager.getCurrentObject().getCanonicalPath().toString());
+		try (LldbAndConnection conn = startAndConnectLldb()) {
+			// execute uses HandleCommand, which does not split newline-delimited CLI commands.
+			conn.execute("file %s".formatted(getSpecimenPrint()));
+			conn.execute("process launch --stop-at-entry");
+			conn.execute("ghidra trace start");
+			conn.execute("ghidra trace tx-start \"Create Object\"");
+			conn.execute("ghidra trace create-obj Test.Objects[1]");
+			conn.execute("ghidra trace insert-obj Test.Objects[1]");
+			conn.execute("ghidra trace tx-commit");
+			conn.execute("ghidra trace activate Test.Objects[1]");
+			try (ManagedDomainObject<Trace> mdo = openTrace(projectName("expPrint"))) {
+				waitForPass(() -> {
+					assertSame(mdo.get(), traceManager.getCurrentTrace());
+					TraceObject object = traceManager.getCurrentObject();
+					assertNotNull(object);
+					assertEquals("Test.Objects[1]", object.getCanonicalPath().toString());
+				});
+			}
+			conn.execute("kill");
+			conn.success();
 		}
 	}
 

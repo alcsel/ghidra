@@ -882,9 +882,7 @@ void ParamListStandard::buildTrialMap(ParamActive *active) const
       int4 sz = curentry->isExclusion() ? curentry->getSize() : curentry->getAlign();
       int4 nextslot = 0;
       Address addr = curentry->getAddrBySlot(nextslot,sz,1,glb);
-      int4 trialpos = active->getNumTrials();
-      active->registerTrial(addr,sz);
-      ParamTrial &paramtrial(active->getTrial(trialpos));
+      ParamTrial &paramtrial(active->registerTrial(addr,sz));
       paramtrial.markUnref();
       paramtrial.setEntry(curentry,0);
     }
@@ -913,9 +911,7 @@ void ParamListStandard::buildTrialMap(ParamActive *active) const
 	if (slotlist[j] == 0) {
 	  int4 nextslot = j;	// Make copy of j, so that getAddrBySlot can change it
 	  Address addr = curentry->getAddrBySlot(nextslot,curentry->getAlign(),1,glb);
-	  int4 trialpos = active->getNumTrials();
-	  active->registerTrial(addr,curentry->getAlign());
-	  ParamTrial &paramtrial(active->getTrial(trialpos));
+	  ParamTrial &paramtrial(active->registerTrial(addr,curentry->getAlign()));
 	  paramtrial.markUnref();
 	  paramtrial.setEntry(curentry,0);
 	}
@@ -1891,10 +1887,9 @@ bool ParamTrial::operator<(const ParamTrial &b) const
   int4 grpb = b.entry->getGroup();
   if (grpa != grpb)
     return (grpa < grpb);
-  if (entry != b.entry)		// Compare entry pointers directly
-    return (entry < b.entry);
-  if (entry->isExclusion()) {
-    return (offset < b.offset);
+  if (entry == b.entry && entry->isExclusion()) {
+    if (offset != b.offset)
+      return (offset < b.offset);
   }
   if (addr != b.addr) {
     if (entry->isReverseStack())
@@ -1952,10 +1947,12 @@ void ParamActive::clear(void)
 /// A ParamTrial object is created and a slot is assigned.
 /// \param addr is the starting address of the memory range
 /// \param sz is the number of bytes in the range
-void ParamActive::registerTrial(const Address &addr,int4 sz)
+/// \return the new ParamTrial
+ParamTrial &ParamActive::registerTrial(const Address &addr,int4 sz)
 
 {
-  trial.push_back(ParamTrial(addr,sz,slotbase));
+  trial.emplace_back(addr,sz,slotbase);
+  ParamTrial &res(trial.back());
   // It would require too much work to calculate whether a specific data location is changed
   // by a subfunction, but a fairly strong assumption is that (unless it is explicitly saved) a
   // register may change and is thus unlikely to be used as a location for passing parameters.
@@ -1963,8 +1960,9 @@ void ParamActive::registerTrial(const Address &addr,int4 sz)
   // Since this all a heuristic for recovering parameters, we assume this rule is always true
   // to get an efficient test
   if (addr.getSpace()->getType() != IPTR_SPACEBASE)
-    trial.back().markKilledByCall();
+    res.markKilledByCall();
   slotbase += 1;
+  return res;
 }
 
 /// Copy the memory range of the trial and its boolean properties but assign a new slot.
@@ -2357,8 +2355,8 @@ ProtoModel::ProtoModel(const string &nm,const ProtoModel &op2)
     output = op2.output->clone();
   else
     output = (ParamList *)0;
-  for (int4 i=0;i <sharedActions.size(); ++i)
-    sharedActions[i] = op2.sharedActions[i]->clone(this);
+  for (int4 i=0;i<op2.sharedActions.size();++i)
+    sharedActions.push_back(op2.sharedActions[i]->clone(this));
 
   effectlist = op2.effectlist;
   likelytrash = op2.likelytrash;
@@ -2383,6 +2381,8 @@ ProtoModel::~ProtoModel(void)
     delete input;
   if (output != (ParamList *)0)
     delete output;
+  for(int4 i=0;i<sharedActions.size();++i)
+    delete sharedActions[i];
 }
 
 /// Test whether one ProtoModel can substituted for another during FuncCallSpecs::deindirect
@@ -3456,6 +3456,37 @@ void ProtoStoreInternal::encode(Encoder &encoder) const
   encoder.closeElement(ELEM_INTERNALLIST);
 }
 
+/// \brief Calculate storage for input and output parameters given a list of data-type \b pieces
+///
+/// ParameterPieces initially only contain data-type info.  This method fills in the Address
+/// for each element of \b pieces.  pieces[0] is the output data-type.
+/// If the model, calls for a \e hidden \e return parameter, an extra ParameterPiece is inserted in the list.
+/// \param pieces is the list of data-types
+/// \param proto holds the ProtoModel and any other accumulated knowledge about the prototype
+void ProtoStoreInternal::generateStorage(vector<ParameterPieces> &pieces,PrototypePieces &proto)
+
+{
+  proto.outtype = pieces[0].type;
+  for(int4 i=1;i<pieces.size();++i) // Save off the decoded types
+    proto.intypes.push_back( pieces[i].type );
+  vector<ParameterPieces> addrPieces;
+  proto.model->assignParameterStorage(proto,addrPieces,true);
+  addrPieces.swap(pieces);
+  bool hashiddenret = false;
+  uint4 k = 0;
+  for(uint4 i=0;i<pieces.size();++i) {
+    if ((pieces[i].flags & ParameterPieces::hiddenretparm)!=0) {
+	hashiddenret = true;
+	continue;	// Increment i but not k
+    }
+    pieces[i].flags = addrPieces[k].flags;		// Use the original flags
+    k = k + 1;
+  }
+  if (pieces[0].addr.isInvalid() && !hashiddenret) {	// If could not get valid storage for output
+    pieces[0].flags &= ~((uint4)ParameterPieces::typelock);		// Treat as unlocked void
+  }
+}
+
 void ProtoStoreInternal::decode(Decoder &decoder,ProtoModel *model)
 
 {
@@ -3526,25 +3557,8 @@ void ProtoStoreInternal::decode(Decoder &decoder,ProtoModel *model)
   decoder.closeElement(elemId);
   ProtoParameter *curparam;
   if (!addressesdetermined) {
-    // If addresses for parameters are not provided, use
-    // the model to derive them from type info
-    proto.outtype = pieces[0].type;
-    for(int4 i=1;i<pieces.size();++i) // Save off the decoded types
-      proto.intypes.push_back( pieces[i].type );
-    vector<ParameterPieces> addrPieces;
-    model->assignParameterStorage(proto,addrPieces,true);
-    addrPieces.swap(pieces);
-    uint4 k = 0;
-    for(uint4 i=0;i<pieces.size();++i) {
-      if ((pieces[i].flags & ParameterPieces::hiddenretparm)!=0)
-	continue;	// Increment i but not k
-      pieces[i].flags = addrPieces[k].flags;		// Use the original flags
-      k = k + 1;
-    }
-    if (pieces[0].addr.isInvalid()) {	// If could not get valid storage for output
-      pieces[0].flags &= ~((uint4)ParameterPieces::typelock);		// Treat as unlocked void
-    }
-    curparam = setOutput(pieces[0]);
+    generateStorage(pieces,proto);
+    curparam = setOutput(pieces[0]);		/// The storage for output may have been altered
     curparam->setTypeLock((pieces[0].flags & ParameterPieces::typelock)!=0);
   }
   uint4 j=0;
@@ -3778,6 +3792,7 @@ FuncProto::FuncProto(void)
   flags = 0;
   injectid = -1;
   returnBytesConsumed = 0;
+  extrapop = ProtoModel::extrapop_unknown;
 }
 
 /// \param op2 is the other function prototype to copy into \b this
@@ -3801,8 +3816,8 @@ void FuncProto::copy(const FuncProto &op2)
 void FuncProto::copyFlowEffects(const FuncProto &op2)
 
 {
-  flags &= ~((uint4)(is_inline|no_return));
-  flags |= op2.flags & (is_inline|no_return);
+  flags &= ~((uint4)(is_inline|no_return|does_modify));
+  flags |= op2.flags & (is_inline|no_return|does_modify);
   injectid = op2.injectid;
 }
 
@@ -4016,16 +4031,20 @@ void FuncProto::clearInput(void)
   flags &= ~((uint4)voidinputlock); // If a void was locked in clear it
 }
 
-/// Set the id directly.
-/// \param id is the new id
-void FuncProto::setInjectId(int4 id)
+/// Set the inject directly.
+/// \param id is the id associated with the payload
+/// \param payload is the payload to set (may be null)
+void FuncProto::setInject(int4 id,InjectPayload *payload)
 
 {
-  if (id < 0)
+  if (payload == (InjectPayload *)0)
     cancelInjectId();
   else {
     injectid = id;
-    flags |= is_inline;
+    if (payload->getType() == InjectPayload::MODIFY_TYPE)
+      flags |= does_modify;
+    else
+      flags |= is_inline;
   }
 }
 
@@ -4033,7 +4052,7 @@ void FuncProto::cancelInjectId(void)
 
 {
   injectid = -1;
-  flags &= ~((uint4)is_inline);
+  flags &= ~((uint4)is_inline|does_modify);
 }
 
 /// \brief Update input parameters based on active trials
@@ -4504,7 +4523,7 @@ bool FuncProto::isCompatible(const FuncProto &op2) const
   }
 
   if (injectid != op2.injectid) return false;
-  if ((flags&(is_inline|no_return)) != (op2.flags&(is_inline|no_return)))
+  if ((flags&(is_inline|no_return|does_modify)) != (op2.flags&(is_inline|no_return|does_modify)))
     return false;
   if (effectlist.size() != op2.effectlist.size()) return false;
   for(int4 i=0;i<effectlist.size();++i)
@@ -4755,8 +4774,12 @@ void FuncProto::decode(Decoder &decoder,Architecture *glb)
       decoder.openElement();
       string injectString = decoder.readString(ATTRIB_CONTENT);
       injectid = glb->pcodeinjectlib->getPayloadId(InjectPayload::CALLFIXUP_TYPE,injectString);
-      flags |= is_inline;
       decoder.closeElement(subId);
+      InjectPayload *payload = glb->pcodeinjectlib->getPayload(injectid);
+      if (payload->getType() == InjectPayload::MODIFY_TYPE)
+	flags |= does_modify;
+      else
+	flags |= is_inline;
     }
     else if (subId == ELEM_INTERNALLIST) {
       store->decode(decoder,model);
@@ -5045,7 +5068,10 @@ bool FuncCallSpecs::transferLockedInput(vector<Varnode *> &newinput,const FuncPr
   Varnode *stackref = (Varnode *)0;
   for(int4 i=0;i<numparams;++i) {
     ProtoParameter *param = source.getParam(i);
-    if (!param->hasStorage()) continue;
+    if (!param->hasStorage()) {
+      newinput.push_back((Varnode *)0);
+      continue;
+    }
     int4 reuse = transferLockedInputParam(param);
     if (reuse == 0) return false;
     if (reuse > 0)
@@ -5124,13 +5150,18 @@ void FuncCallSpecs::commitNewInputs(Funcdata &data,vector<Varnode *> &newinput)
   activeinput.clear();
 
   int4 numparams = numParams();
+  if (numparams+1 > newinput.size())
+    throw LowlevelError("Mismatched Varnode and ProtoParameter");
   for(int4 i=0;i<numparams;++i) {
     ProtoParameter *param = getParam(i);
-    if (!param->hasStorage()) continue;
-    Varnode *vn = buildParam(data,newinput[1+i],param,stackref);
-    newinput[1+i] = vn;
-    activeinput.registerTrial(param->getAddress(),param->getSize());
-    activeinput.getTrial(i).markActive(); // Parameter is not optional
+    if (!param->hasStorage()) {
+      newinput[i+1] = data.newConstant(param->getSize(), 0);	// Put #0 in unassigned slot
+      continue;
+    }
+    Varnode *vn = buildParam(data,newinput[i+1],param,stackref);
+    newinput[i+1] = vn;
+    ParamTrial &paramtrial(activeinput.registerTrial(param->getAddress(),param->getSize()));
+    paramtrial.markActive(); // Parameter is not optional
     if (noplacehold&&(param->getAddress().getSpace()->getType() == IPTR_SPACEBASE)) {
       // We have a locked stack parameter, use it to recover the stack offset
       vn->setSpacebasePlaceholder();

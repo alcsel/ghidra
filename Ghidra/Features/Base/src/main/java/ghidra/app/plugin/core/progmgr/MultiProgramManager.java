@@ -118,7 +118,10 @@ class MultiProgramManager implements TransactionListener {
 	}
 
 	void dispose() {
-		fireActivatedEvent(null);
+
+		if (currentInfo != null) {
+			fireDeactivatedEvent();
+		}
 
 		for (Program p : programMap.keySet()) {
 			p.removeListener(domainObjectListener);
@@ -140,11 +143,10 @@ class MultiProgramManager implements TransactionListener {
 		}
 
 		if (info.owner != null) {
-			// persist program
 			info.setVisible(false);
 			if (info == currentInfo) {
 				ProgramInfo newCurrent = findNextCurrent();
-				setCurrentProgram(newCurrent);
+				doSetCurrentProgram(newCurrent, true);
 			}
 		}
 		else {
@@ -153,7 +155,7 @@ class MultiProgramManager implements TransactionListener {
 			p.removeListener(domainObjectListener);
 			if (info == currentInfo) {
 				ProgramInfo newCurrent = findNextCurrent();
-				setCurrentProgram(newCurrent);
+				doSetCurrentProgram(newCurrent, true);
 			}
 			fireCloseEvents(p);
 			p.release(tool);
@@ -190,7 +192,20 @@ class MultiProgramManager implements TransactionListener {
 		return null;
 	}
 
+	void programActivated(Program p) {
+
+		// When we respond to a fired event, we cannot tell if we got the event before other
+		// plugins.  This means that we can't ask plugins to save their state, as their program
+		// may have changed.
+		boolean saveState = false;
+		setCurrentProgram(p, saveState);
+	}
+
 	void setCurrentProgram(Program p) {
+		setCurrentProgram(p, true);
+	}
+
+	private void setCurrentProgram(Program p, boolean saveState) {
 		if (currentInfo != null) {
 			if (currentInfo.program.equals(p)) {
 				return; // already active
@@ -203,7 +218,7 @@ class MultiProgramManager implements TransactionListener {
 
 		ProgramInfo info = getInfo(p);
 		if (info != null) {
-			setCurrentProgram(info);
+			doSetCurrentProgram(info, saveState);
 		}
 	}
 
@@ -239,56 +254,85 @@ class MultiProgramManager implements TransactionListener {
 
 	}
 
-	private void setCurrentProgram(ProgramInfo info) {
-		if (currentInfo == info) {
+	private void doSetCurrentProgram(ProgramInfo newInfo, boolean saveState) {
+		if (currentInfo == newInfo) {
 			return;
 		}
 
-		Program newProgram = info == null ? null : info.program;
-
 		if (currentInfo != null) {
-			currentInfo.lastState = tool.getTransientState();
+			currentInfo.lastState = saveState ? tool.getTransientState() : null;
 			tool.setSubTitle("");
 			txMonitor.setProgram(null);
 		}
-		currentInfo = info;
-		TransientToolState toolState = null;
-		if (currentInfo != null) {
-			currentInfo.setVisible(true);
-			tool.setSubTitle(currentInfo.toString());
-			txMonitor.setProgram(currentInfo.program);
-			if (currentInfo.lastState != null) {
-				toolState = currentInfo.lastState;
-			}
+
+		currentInfo = newInfo;
+		if (newInfo == null) {
+			fireDeactivatedEvent();
+			return;
 		}
+
+		if (plugin.isToolFiringPluginEvent()) {
+			Msg.warn(this,
+				"Change program has been called while responding to a plugin event. Tool state " +
+					"may not be correctly restored.");
+		}
+
+		TransientToolState toolState = applyInfo(newInfo);
+
+		Program newProgram = newInfo.program;
 		fireActivatedEvent(newProgram);
+
 		if (toolState != null) {
 			toolState.restoreTool();
 		}
-		// only fire the post activated event when a program is activated (we send activated with
-		// null program to represent a phantom de-activated event)
-		if (newProgram != null) {
-			firePostActivatedEvent(newProgram);
-		}
+
+		firePostActivatedEvent(newProgram);
 	}
 
+	private TransientToolState applyInfo(ProgramInfo info) {
+
+		currentInfo.setVisible(true);
+		tool.setSubTitle(currentInfo.toString());
+		txMonitor.setProgram(currentInfo.program);
+
+		TransientToolState toolState = null;
+		if (currentInfo.lastState != null) {
+			toolState = currentInfo.lastState;
+		}
+		return toolState;
+	}
+
+	@SuppressWarnings("deprecation")
 	private void fireOpenEvents(Program program) {
 		plugin.firePluginEvent(new ProgramOpenedPluginEvent(pluginName, program));
+
+		// deprecated since 12.3; keep for a while for 3rd-party plugins that listen to the event
 		plugin.firePluginEvent(new OpenProgramPluginEvent(pluginName, program));
 	}
 
+	@SuppressWarnings("deprecation")
 	private void fireCloseEvents(Program program) {
 		plugin.firePluginEvent(new ProgramClosedPluginEvent(pluginName, program));
+
+		// deprecated since 12.3; keep for a while for 3rd-party plugins that listen to the event
 		plugin.firePluginEvent(new CloseProgramPluginEvent(pluginName, program, true));
-//		tool.contextChanged();
 	}
 
+	@SuppressWarnings("deprecation") // Ignore the deprecation; we are the authority of this event
+	private void fireDeactivatedEvent() {
+		plugin.firePluginEvent(new ProgramActivatedPluginEvent(pluginName, null));
+	}
+
+	@SuppressWarnings("deprecation") // Ignore the deprecation; we are the authority of this event
 	private void fireActivatedEvent(Program newProgram) {
 		plugin.firePluginEvent(new ProgramActivatedPluginEvent(pluginName, newProgram));
 	}
 
 	private void firePostActivatedEvent(Program newProgram) {
-		plugin.firePluginEvent(new ProgramPostActivatedPluginEvent(pluginName, newProgram));
+		if (newProgram != null) {
+			// Ignore post-activate for a null program, as that represents a de-activated event
+			plugin.firePluginEvent(new ProgramPostActivatedPluginEvent(pluginName, newProgram));
+		}
 	}
 
 	private void fireVisibilityChangeEvent(Program program, boolean isVisible) {

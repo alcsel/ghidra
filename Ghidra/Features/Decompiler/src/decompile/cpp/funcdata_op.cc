@@ -316,6 +316,28 @@ void Funcdata::opInsertInput(PcodeOp *op,Varnode *vn,int4 slot)
   opSetInput(op,vn,slot);
 }
 
+/// Remove the the CALL/CALLIND/CALLOTHER from data-flow completely.
+/// Any associated INDIRECTs are converted to COPYs.
+/// \param fspec is the call specification associated with the PcodeOp
+void Funcdata::opRemoveCall(FuncCallSpecs *fspec)
+
+{
+  PcodeOp *op = fspec->getOp();
+  if (op->getOut() != (Varnode *)0)
+    throw LowlevelError("Trying to remove CALL op with output");
+  list<PcodeOp *>::iterator iter = op->getBasicIter();
+  list<PcodeOp *>::iterator begiter = op->getParent()->beginOp();
+  while(iter != begiter) {
+    --iter;
+    PcodeOp *indop = *iter;
+    if (indop->code() != CPUI_INDIRECT) break;
+    opRemoveInput(indop, 1);
+    opSetOpcode(indop, CPUI_COPY);
+  }
+  deleteCallSpecs(op);
+  opDestroy(op);
+}
+
 /// \param inputs is the number of operands the new op will have
 /// \param pc is the Address associated with the new op
 /// \return the new PcodeOp
@@ -1261,8 +1283,7 @@ void Funcdata::opFlipInPlaceExecute(vector<PcodeOp *> &fliplist)
   Varnode *vn;
   for(int4 i=0;i<fliplist.size();++i) {
     PcodeOp *op = fliplist[i];
-    bool flipyes;
-    OpCode opc = get_booleanflip(op->code(),flipyes);
+    OpCode opc = op->getOpcode()->getBooleanFlip();
     if (opc == CPUI_COPY) {	// We remove this (CPUI_BOOL_NEGATE) entirely
       vn = op->getIn(0);
       PcodeOp *otherop = op->getOut()->loneDescend(); // Must be a lone descendant
@@ -1279,6 +1300,7 @@ void Funcdata::opFlipInPlaceExecute(vector<PcodeOp *> &fliplist)
 	throw LowlevelError("Bad flipInPlace op");
     }
     else {
+      bool flipyes = op->getOpcode()->isBooleanFlipReorder();
       opSetOpcode(op,opc);
       if (flipyes) {
 	opSwapInput(op,0,1);
@@ -1303,9 +1325,9 @@ bool Funcdata::opNormalizeFlip(PcodeOp *cbranch)
   if (!boolVn->isWritten()) return false;
   if (boolVn->loneDescend() != cbranch) return false;
   PcodeOp *condOp = boolVn->getDef();
-  bool flipyes;
-  OpCode opc = get_booleanflip(condOp->code(), flipyes);
+  OpCode opc = condOp->getOpcode()->getBooleanFlip();
   if (opc == CPUI_MAX) return false;
+  bool flipyes = condOp->getOpcode()->isBooleanFlipReorder();
   opSetOpcode(condOp,opc); // Set the negated opcode
   if (flipyes)			// Do we need to reverse the two operands
     opSwapInput(condOp,0,1);

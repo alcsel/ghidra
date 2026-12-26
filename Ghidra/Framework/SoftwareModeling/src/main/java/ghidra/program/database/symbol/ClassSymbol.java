@@ -18,7 +18,8 @@ package ghidra.program.database.symbol;
 import db.DBRecord;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.GhidraClass;
-import ghidra.program.model.symbol.*;
+import ghidra.program.model.symbol.Namespace;
+import ghidra.program.model.symbol.SymbolType;
 import ghidra.util.Lock.Closeable;
 
 /**
@@ -26,7 +27,9 @@ import ghidra.util.Lock.Closeable;
  */
 public class ClassSymbol extends SymbolDB {
 
-	private GhidraClassDB ghidraClass;
+	// Note: this field is used by read locks and is initialized lazily. This requires the use of
+	// volatile to ensure thread visibility.
+	private volatile GhidraClassDB ghidraClass;
 
 	/**
 	 * Construct a Ghidra Class symbol from an existing symbol record
@@ -44,7 +47,7 @@ public class ClassSymbol extends SymbolDB {
 
 	@Override
 	public GhidraClass getObject() {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			if (!refreshIfNeeded()) {
 				return null;
 			}
@@ -62,13 +65,12 @@ public class ClassSymbol extends SymbolDB {
 
 	@Override
 	public boolean isExternal() {
-		Symbol parentSymbol = getParentSymbol();
-		return parentSymbol != null ? parentSymbol.isExternal() : false;
+		return false;
 	}
 
 	@Override
 	public boolean isValidParent(Namespace parent) {
 		return super.isValidParent(parent) &&
-			SymbolType.CLASS.isValidParent(symbolMgr.getProgram(), parent, address, isExternal());
+			SymbolType.CLASS.isValidParent(symbolMgr.getProgram(), parent, address);
 	}
 }

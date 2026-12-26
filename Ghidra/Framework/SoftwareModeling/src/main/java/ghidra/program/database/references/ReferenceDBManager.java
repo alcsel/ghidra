@@ -364,7 +364,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 			toAddr = ((OverlayAddressSpace) toAddr.getAddressSpace()).translateAddress(toAddr);
 		}
 
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			boolean isPrimary = false;
 
 			ReferenceDB oldRef = (ReferenceDB) getReference(fromAddr, toAddr, opIndex);
@@ -578,20 +578,22 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 		if (!fromAddr.isMemoryAddress()) {
 			throw new IllegalArgumentException("From address must be memory addresses");
 		}
-		try {
-			if (symbolMgr.getPrimarySymbol(location.getExternalSpaceAddress()) != null) {
-				removeAllFrom(fromAddr, opIndex);
-				return addRef(fromAddr, location.getExternalSpaceAddress(), type, sourceType,
-					opIndex, false, false, 0);
+		try (Closeable _ = lock.write()) {
+
+			Symbol extSym = location.getSymbol();
+			if (extSym.getProgram() != getProgram()) {
+				throw new IllegalArgumentException(
+					"External location originates from a different program instance");
 			}
-			try {
-				return addExternalReference(fromAddr, location.getParentName(), location.getLabel(),
-					location.getAddress(), sourceType, opIndex, type);
+
+			if (extSym.isDeleted()) {
+				throw new ConcurrentModificationException("External location has been deleted");
 			}
-			catch (DuplicateNameException e) {
-				throw new InvalidInputException(
-					"External location not found and failed to create due to name conflict");
-			}
+
+			removeAllFrom(fromAddr, opIndex);
+
+			return addRef(fromAddr, extSym.getAddress(), type, sourceType, opIndex, false, false,
+				0);
 		}
 		catch (IOException e) {
 			program.dbError(e);
@@ -625,7 +627,8 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	}
 
 	@Override
-	public Reference addExternalReference(Address fromAddr, Namespace extNamespace, String extLabel,
+	public Reference addExternalReference(Address fromAddr, Library library, Namespace namespace,
+			String extLabel,
 			Address extAddr, SourceType sourceType, int opIndex, RefType type)
 			throws InvalidInputException, DuplicateNameException {
 		if (!fromAddr.isMemoryAddress()) {
@@ -634,7 +637,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 		try {
 			ExternalManagerDB extMgr = program.getExternalManager();
 			ExternalLocation extLoc =
-				extMgr.addExtLocation(extNamespace, extLabel, extAddr, sourceType);
+				extMgr.addExtLocation(library, namespace, extLabel, extAddr, sourceType);
 
 			removeAllFrom(fromAddr, opIndex);
 
@@ -672,7 +675,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	@Override
 	public Reference[] getReferencesTo(Variable var) {
 
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			Function function = var.getFunction();
 			if (function.getProgram() != program || function.isDeleted()) {
 				return NO_REFS;
@@ -796,7 +799,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public void setPrimary(Reference ref, boolean isPrimary) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			Address fromAddr = ref.getFromAddress();
 			Address toAddr = ref.getToAddress();
 			int opIndex = ref.getOperandIndex();
@@ -828,7 +831,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public Reference[] getReferencesFrom(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RefList fromRefs = getFromRefs(addr);
 			if (fromRefs == null) {
 				return NO_REFS;
@@ -856,7 +859,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public Reference getReference(Address fromAddr, Address toAddr, int opIndex) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			if (fromAddr.equals(Address.EXT_FROM_ADDRESS)) {
 				RefList toRefs = getToRefs(toAddr);
 				if (toRefs != null) {
@@ -915,7 +918,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	 * @return the references
 	 */
 	Reference[] getReferences(Address fromAddr, int opIndex) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RefList fromRefs = getFromRefs(fromAddr);
 			if (fromRefs == null) {
 				return NO_REFS;
@@ -939,7 +942,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public Reference getPrimaryReferenceFrom(Address addr, int opIndex) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RefList fromRefs = getFromRefs(addr);
 			if (fromRefs != null) {
 				return fromRefs.getPrimaryRef(opIndex);
@@ -1009,7 +1012,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public boolean hasFlowReferencesFrom(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RefList fromRefs = getFromRefs(addr);
 			if (fromRefs == null) {
 				return false;
@@ -1130,7 +1133,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	}
 
 	void removeReference(Address fromAddr, Address toAddr, int opIndex) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			Reference ref = null;
 			RefList fromRefs = getFromRefs(fromAddr);
 			if (fromRefs != null) {
@@ -1198,7 +1201,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	}
 
 	private void checkFunctionChange(Symbol sym) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			SymbolType symbolType = sym.getSymbolType();
 			if (symbolType == SymbolType.FUNCTION || symbolType == SymbolType.PARAMETER ||
 				symbolType == SymbolType.LOCAL_VAR) {
@@ -1210,7 +1213,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	private void clearVariablesCache() {
 		// Clear all variables cache. Perhaps it would be better to be more surgical and only
 		// remove the affected function.
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			synchronized (this) {
 				variablesCache.clear();
 			}
@@ -1223,7 +1226,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 		if (s.getSymbolType() != SymbolType.LABEL || s.isDynamic() || s.isExternal()) {
 			return;
 		}
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			Address symAddr = s.getAddress();
 			if (!symAddr.equals(ref.getToAddress())) {
 				throw new IllegalArgumentException("Symbol address(" + symAddr +
@@ -1242,7 +1245,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public void removeAssociation(Reference ref) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			setSymbolID(ref, -1);
 			program.setObjChanged(ProgramEvent.SYMBOL_ASSOCIATION_REMOVED, ref.getFromAddress(),
 				ref, null, null);
@@ -1254,7 +1257,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public Reference updateRefType(Reference ref, RefType refType) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			if (ref.getReferenceType() == refType) {
 				return ref;
 			}
@@ -1284,7 +1287,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public ReferenceIterator getReferencesTo(Address addr) {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			if (addr.isStackAddress() || addr.isRegisterAddress()) {
 				throw new UnsupportedOperationException(
 					"getReferencesTo not supported for stack/register addresses");
@@ -1302,7 +1305,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 
 	@Override
 	public void invalidateCache(boolean all) {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			fromCache.invalidate();
 			toCache.invalidate();
 			clearVariablesCache();
@@ -1377,7 +1380,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	@Override
 	public void moveAddressRange(Address fromAddr, Address toAddr, long length, TaskMonitor monitor)
 			throws CancelledException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 
 			// Move all non-default references from the moved range.
 			// All default references from the range will be removed.
@@ -1404,7 +1407,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 				}
 
 				Reference[] refs = fromRefs.getAllRefs();
-// TODO: could attempt to reassign from refList address to improve performance
+// could attempt to reassign from refList address to improve performance
 // would need to do handle corresponding to list fix-ups individually
 				fromRefs.removeAll();
 				fromCache.delete(fromRefs.getKey());
@@ -1480,7 +1483,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	 * Get address iterator over references that are external entry memory references
 	 */
 	public AddressIterator getExternalEntryIterator() {
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RefList refList = getFromRefs(Address.EXT_FROM_ADDRESS);
 			if (refList != null) {
 				return new ExtEntryAddressIterator(refList.getRefs());
@@ -1501,7 +1504,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 		if (!toAddr.isMemoryAddress()) {
 			return false;
 		}
-		try (Closeable c = lock.read()) {
+		try (Closeable _ = lock.read()) {
 			RefList refList = getToRefs(toAddr);
 			if (refList != null) {
 				return refList.getRef(Address.EXT_FROM_ADDRESS, CodeUnit.MNEMONIC) != null;
@@ -1568,7 +1571,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	 * Remove all references that have the "From" address as the given address.
 	 */
 	void removeAllFrom(Address fromAddr) throws IOException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			RefList fromRefs = getFromRefs(fromAddr);
 			if (fromRefs == null) {
 				return;
@@ -1597,7 +1600,7 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 	}
 
 	void setSymbolID(Reference ref, long symbolID) throws IOException {
-		try (Closeable c = lock.write()) {
+		try (Closeable _ = lock.write()) {
 			RefList fromRefs = getFromRefs(ref.getFromAddress());
 			if (fromRefs == null) {
 				return;
@@ -1799,9 +1802,10 @@ public class ReferenceDBManager implements ReferenceManager, ProgramDBModule, Er
 		int opIndex = ref.getOperandIndex();
 		if (ref.isExternalReference()) {
 			ExternalLocation extLoc = ((ExternalReference) ref).getExternalLocation();
+			Library library = extLoc.getLibrary();
 			try {
-				return addExternalReference(from, extLoc.getParentNameSpace(), extLoc.getLabel(),
-					extLoc.getAddress(), sourceType, opIndex, type);
+				return addExternalReference(from, library, extLoc.getParentNameSpace(),
+					extLoc.getLabel(), extLoc.getAddress(), sourceType, opIndex, type);
 			}
 			catch (DuplicateNameException e) {
 				throw new AssertException(e);

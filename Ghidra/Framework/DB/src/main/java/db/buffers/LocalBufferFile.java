@@ -312,6 +312,14 @@ public class LocalBufferFile implements BufferFile {
 
 	@Override
 	public void setParameter(String name, int value) {
+		try {
+			if (name.getBytes(STRING_ENCODING).length > MAX_PARAM_NAME_LENGTH) {
+				throw new IllegalArgumentException("Parameter name is too long");
+			}
+		}
+		catch (UnsupportedEncodingException e) {
+			throw new IllegalArgumentException("Unsupported parameter name", e);
+		}
 		userParms.put(name, value);
 	}
 
@@ -1221,9 +1229,9 @@ public class LocalBufferFile implements BufferFile {
 	 */
 	private class LocalFileInputBlockStream implements InputBlockStream {
 
-		private InputStream fin;
 		private int blockCount;
 		private int nextIndex = 0;
+		private volatile boolean closed;
 
 		/**
 		 * Construct input block stream for entire file
@@ -1234,12 +1242,17 @@ public class LocalBufferFile implements BufferFile {
 				throw new IOException("Read stream only permitted on read-only buffer file");
 			}
 
-			long fileLength = file.length();
-			if (fileLength <= 0 || (fileLength % blockSize) != 0) {
-				throw new IOException("Corrupt file");
+			synchronized (LocalBufferFile.this) {
+				if (raf == null) {
+					throw new ClosedException();
+				}
+				// A check-in may delete this version's path while its handle is still open.
+				long fileLength = raf.length();
+				if (fileLength <= 0 || (fileLength % blockSize) != 0) {
+					throw new IOException("Corrupt file");
+				}
+				blockCount = (int) (fileLength / blockSize);
 			}
-			blockCount = (int) (fileLength / blockSize);
-			fin = new BufferedInputStream(new FileInputStream(file));
 		}
 
 		@Override
@@ -1259,24 +1272,25 @@ public class LocalBufferFile implements BufferFile {
 
 		@Override
 		public void close() throws IOException {
-			fin.close();
+			closed = true;
+			// raf belongs to the buffer file and remains open.
 		}
 
 		@Override
 		public BufferFileBlock readBlock() throws IOException {
-			byte[] data = new byte[blockSize];
-			int total = 0;
-			while (total < blockSize) {
-				int readlen = fin.read(data, total, blockSize - total);
-				if (readlen < 0) {
-					if (total == 0 && nextIndex == blockCount) {
-						return null;
-					}
-					throw new EOFException("unexpected end of file");
+			synchronized (LocalBufferFile.this) {
+				if (closed || raf == null) {
+					throw new ClosedException();
 				}
-				total += readlen;
+				if (nextIndex == blockCount) {
+					return null;
+				}
+				// Other streams and buffer reads share raf, so seek before every block read.
+				seekBlock(nextIndex, 0);
+				byte[] data = new byte[blockSize];
+				raf.readFully(data);
+				return new BufferFileBlock(nextIndex++, data);
 			}
-			return new BufferFileBlock(nextIndex++, data);
 		}
 	}
 

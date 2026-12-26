@@ -4,9 +4,9 @@
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
- * 
+ *
  *      http://www.apache.org/licenses/LICENSE-2.0
- * 
+ *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -17,6 +17,7 @@ package ghidra.file.formats.android.dex.analyzer;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 import ghidra.app.cmd.disassemble.DisassembleCommand;
@@ -35,7 +36,6 @@ import ghidra.program.model.listing.Function.FunctionUpdateType;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.*;
-import ghidra.util.NumericUtilities;
 import ghidra.util.exception.*;
 import ghidra.util.task.TaskMonitor;
 
@@ -315,9 +315,9 @@ public class DexHeaderFormatMarkup {
 	private String getParameterName(DexHeader header, CodeItem codeItem, int parameterOrdinal) {
 		try {
 			DebugInfoItem debugInfo = codeItem.getDebugInfo();
-			int[] debugParameterNames = debugInfo.getParameterNames();
+			List<Integer> debugParameterNames = debugInfo.getParameterNames();
 			List<StringIDItem> strings = header.getStrings();
-			StringIDItem stringIDItem = strings.get(debugParameterNames[parameterOrdinal]);
+			StringIDItem stringIDItem = strings.get(debugParameterNames.get(parameterOrdinal));
 			StringDataItem stringDataItem = stringIDItem.getStringDataItem();
 			return stringDataItem.getString();
 		}
@@ -447,7 +447,7 @@ public class DexHeaderFormatMarkup {
 				DexUtil.convertTypeIndexToString(header, item.getClassIndex()) + "\n\n");
 			builder.append("Static Values:" + "\n");
 			builder.append(
-				NumericUtilities.convertBytesToString(staticValues.getArray().getValues(), " "));
+				HexFormat.ofDelimiter(" ").formatHex(staticValues.getArray().getValues()));
 			api.setPlateComment(staticAddress, builder.toString());
 		}
 	}

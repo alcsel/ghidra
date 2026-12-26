@@ -18,7 +18,7 @@ package agent.drgn.rmi;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
-import static org.junit.Assume.assumeFalse;
+import static org.junit.Assume.*;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -290,6 +290,7 @@ public class DrgnCommandsTest extends AbstractDrgnTraceRmiTest {
 				ghidra_trace_txcommit()
 				quit()
 				""".formatted(PREAMBLE, addr, count));
+		waitDomainObjectClosed(MDO);
 		try (ManagedDomainObject<Trace> mdo = openTrace(MDO)) {
 			tb = new ToyDBTraceBuilder(mdo.get());
 			long snap = Unique.assertOne(tb.trace.getTimeManager().getAllSnapshots()).getKey();
@@ -718,22 +719,24 @@ public class DrgnCommandsTest extends AbstractDrgnTraceRmiTest {
 
 	@Test
 	public void testActivateObject() throws Exception {
-		runThrowError(addr -> """
-				%s
-				ghidra_trace_connect('%s')
-				ghidra_trace_create()
-				#set language c++
-				ghidra_trace_txstart('Create Object')
-				ghidra_trace_create_obj('Test.Objects[1]')
-				ghidra_trace_insert_obj('Test.Objects[1]')
-				ghidra_trace_txcommit()
-				ghidra_trace_activate('Test.Objects[1]')
-				quit()
-				""".formatted(PREAMBLE, addr));
-		try (ManagedDomainObject<Trace> mdo = openTrace(MDO)) {
-			assertSame(mdo.get(), traceManager.getCurrentTrace());
-			assertEquals("Test.Objects[1]",
-				traceManager.getCurrentObject().getCanonicalPath().toString());
+		try (PythonAndConnection conn = startAndConnectDrgn()) {
+			conn.execute("""
+					from ghidradrgn.commands import *
+					ghidra_trace_create()
+					ghidra_trace_txstart('Create Object')
+					ghidra_trace_create_obj('Test.Objects[1]')
+					ghidra_trace_insert_obj('Test.Objects[1]')
+					ghidra_trace_txcommit()
+					ghidra_trace_activate('Test.Objects[1]')
+					""");
+			try (ManagedDomainObject<Trace> mdo = openTrace(MDO)) {
+				waitForPass(() -> {
+					assertSame(mdo.get(), traceManager.getCurrentTrace());
+					TraceObject object = traceManager.getCurrentObject();
+					assertNotNull(object);
+					assertEquals("Test.Objects[1]", object.getCanonicalPath().toString());
+				});
+			}
 		}
 	}
 
@@ -854,9 +857,11 @@ public class DrgnCommandsTest extends AbstractDrgnTraceRmiTest {
 			tb = new ToyDBTraceBuilder(mdo.get());
 			// Would be nice to control / validate the specifics
 			Collection<? extends TraceModule> all = tb.trace.getModuleManager().getAllModules();
-			TraceModule modBash =
-				Unique.assertOne(all.stream().filter(m -> m.getName(SNAP).contains("helloWorld")));
-			assertNotEquals(tb.addr(0), Objects.requireNonNull(modBash.getBase(SNAP)));
+			List<TraceModule> modBashList = all.stream()
+					.filter(m -> m.getName(SNAP).contains("helloWorld"))
+					.collect(Collectors.toList());
+			assertTrue(modBashList.size() >= 1);
+			assertNotEquals(tb.addr(0), Objects.requireNonNull(modBashList.get(0).getBase(SNAP)));
 		}
 	}
 

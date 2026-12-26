@@ -938,23 +938,23 @@ is b_2131=0b11001110001 & b_15=0 & Rd_VPR128.16B & Rn_VPR128.16B & Rm_VPR128.16B
 	TMPQ2[104,8] = Rm_VPR128.16B[104,8] & TMPQ1[104,8];
 	TMPQ2[112,8] = Rm_VPR128.16B[112,8] & TMPQ1[112,8];
 	TMPQ2[120,8] = Rm_VPR128.16B[120,8] & TMPQ1[120,8];
-	# simd infix Rd_VPR128.16B = Rn_VPR128.16B | TMPQ2 on lane size 1
-	Rd_VPR128.16B[0,8] = Rn_VPR128.16B[0,8] | TMPQ2[0,8];
-	Rd_VPR128.16B[8,8] = Rn_VPR128.16B[8,8] | TMPQ2[8,8];
-	Rd_VPR128.16B[16,8] = Rn_VPR128.16B[16,8] | TMPQ2[16,8];
-	Rd_VPR128.16B[24,8] = Rn_VPR128.16B[24,8] | TMPQ2[24,8];
-	Rd_VPR128.16B[32,8] = Rn_VPR128.16B[32,8] | TMPQ2[32,8];
-	Rd_VPR128.16B[40,8] = Rn_VPR128.16B[40,8] | TMPQ2[40,8];
-	Rd_VPR128.16B[48,8] = Rn_VPR128.16B[48,8] | TMPQ2[48,8];
-	Rd_VPR128.16B[56,8] = Rn_VPR128.16B[56,8] | TMPQ2[56,8];
-	Rd_VPR128.16B[64,8] = Rn_VPR128.16B[64,8] | TMPQ2[64,8];
-	Rd_VPR128.16B[72,8] = Rn_VPR128.16B[72,8] | TMPQ2[72,8];
-	Rd_VPR128.16B[80,8] = Rn_VPR128.16B[80,8] | TMPQ2[80,8];
-	Rd_VPR128.16B[88,8] = Rn_VPR128.16B[88,8] | TMPQ2[88,8];
-	Rd_VPR128.16B[96,8] = Rn_VPR128.16B[96,8] | TMPQ2[96,8];
-	Rd_VPR128.16B[104,8] = Rn_VPR128.16B[104,8] | TMPQ2[104,8];
-	Rd_VPR128.16B[112,8] = Rn_VPR128.16B[112,8] | TMPQ2[112,8];
-	Rd_VPR128.16B[120,8] = Rn_VPR128.16B[120,8] | TMPQ2[120,8];
+	# simd infix Rd_VPR128.16B = Rn_VPR128.16B ^ TMPQ2 on lane size 1
+	Rd_VPR128.16B[0,8] = Rn_VPR128.16B[0,8] ^ TMPQ2[0,8];
+	Rd_VPR128.16B[8,8] = Rn_VPR128.16B[8,8] ^ TMPQ2[8,8];
+	Rd_VPR128.16B[16,8] = Rn_VPR128.16B[16,8] ^ TMPQ2[16,8];
+	Rd_VPR128.16B[24,8] = Rn_VPR128.16B[24,8] ^ TMPQ2[24,8];
+	Rd_VPR128.16B[32,8] = Rn_VPR128.16B[32,8] ^ TMPQ2[32,8];
+	Rd_VPR128.16B[40,8] = Rn_VPR128.16B[40,8] ^ TMPQ2[40,8];
+	Rd_VPR128.16B[48,8] = Rn_VPR128.16B[48,8] ^ TMPQ2[48,8];
+	Rd_VPR128.16B[56,8] = Rn_VPR128.16B[56,8] ^ TMPQ2[56,8];
+	Rd_VPR128.16B[64,8] = Rn_VPR128.16B[64,8] ^ TMPQ2[64,8];
+	Rd_VPR128.16B[72,8] = Rn_VPR128.16B[72,8] ^ TMPQ2[72,8];
+	Rd_VPR128.16B[80,8] = Rn_VPR128.16B[80,8] ^ TMPQ2[80,8];
+	Rd_VPR128.16B[88,8] = Rn_VPR128.16B[88,8] ^ TMPQ2[88,8];
+	Rd_VPR128.16B[96,8] = Rn_VPR128.16B[96,8] ^ TMPQ2[96,8];
+	Rd_VPR128.16B[104,8] = Rn_VPR128.16B[104,8] ^ TMPQ2[104,8];
+	Rd_VPR128.16B[112,8] = Rn_VPR128.16B[112,8] ^ TMPQ2[112,8];
+	Rd_VPR128.16B[120,8] = Rn_VPR128.16B[120,8] ^ TMPQ2[120,8];
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
@@ -3457,47 +3457,47 @@ is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_2121=1 & Rm_VPR64.8B 
 
 # C7.2.42 EOR3 page C7-2101 line 122332 MATCH xce000000/mask=xffe08000
 # CONSTRUCT xce000000/mask=xffe08000 MATCHED 1 DOCUMENTED OPCODES
-# SMACRO ARG1 ARG2 ARG3 ARG4 $|@1 =$|@1
+# SMACRO ARG1 ARG2 ARG3 ARG4 $^@1 =$^@1
 # SMACRO(pseudo) ARG1 ARG2 ARG3 ARG4 =NEON_eor3/3@1
 # AUNIT --inst xce000000/mask=xffe08000 --status noqemu
 
 :eor3 Rd_VPR128.16B, Rn_VPR128.16B, Rm_VPR128.16B, Ra_VPR128.16B
 is b_2131=0b11001110000 & b_15=0 & Rd_VPR128.16B & Rn_VPR128.16B & Rm_VPR128.16B & Ra_VPR128.16B & Zd
 {
-	# simd infix TMPQ1 = Rm_VPR128.16B | Ra_VPR128.16B on lane size 1
-	TMPQ1[0,8] = Rm_VPR128.16B[0,8] | Ra_VPR128.16B[0,8];
-	TMPQ1[8,8] = Rm_VPR128.16B[8,8] | Ra_VPR128.16B[8,8];
-	TMPQ1[16,8] = Rm_VPR128.16B[16,8] | Ra_VPR128.16B[16,8];
-	TMPQ1[24,8] = Rm_VPR128.16B[24,8] | Ra_VPR128.16B[24,8];
-	TMPQ1[32,8] = Rm_VPR128.16B[32,8] | Ra_VPR128.16B[32,8];
-	TMPQ1[40,8] = Rm_VPR128.16B[40,8] | Ra_VPR128.16B[40,8];
-	TMPQ1[48,8] = Rm_VPR128.16B[48,8] | Ra_VPR128.16B[48,8];
-	TMPQ1[56,8] = Rm_VPR128.16B[56,8] | Ra_VPR128.16B[56,8];
-	TMPQ1[64,8] = Rm_VPR128.16B[64,8] | Ra_VPR128.16B[64,8];
-	TMPQ1[72,8] = Rm_VPR128.16B[72,8] | Ra_VPR128.16B[72,8];
-	TMPQ1[80,8] = Rm_VPR128.16B[80,8] | Ra_VPR128.16B[80,8];
-	TMPQ1[88,8] = Rm_VPR128.16B[88,8] | Ra_VPR128.16B[88,8];
-	TMPQ1[96,8] = Rm_VPR128.16B[96,8] | Ra_VPR128.16B[96,8];
-	TMPQ1[104,8] = Rm_VPR128.16B[104,8] | Ra_VPR128.16B[104,8];
-	TMPQ1[112,8] = Rm_VPR128.16B[112,8] | Ra_VPR128.16B[112,8];
-	TMPQ1[120,8] = Rm_VPR128.16B[120,8] | Ra_VPR128.16B[120,8];
-	# simd infix Rd_VPR128.16B = Rn_VPR128.16B | TMPQ1 on lane size 1
-	Rd_VPR128.16B[0,8] = Rn_VPR128.16B[0,8] | TMPQ1[0,8];
-	Rd_VPR128.16B[8,8] = Rn_VPR128.16B[8,8] | TMPQ1[8,8];
-	Rd_VPR128.16B[16,8] = Rn_VPR128.16B[16,8] | TMPQ1[16,8];
-	Rd_VPR128.16B[24,8] = Rn_VPR128.16B[24,8] | TMPQ1[24,8];
-	Rd_VPR128.16B[32,8] = Rn_VPR128.16B[32,8] | TMPQ1[32,8];
-	Rd_VPR128.16B[40,8] = Rn_VPR128.16B[40,8] | TMPQ1[40,8];
-	Rd_VPR128.16B[48,8] = Rn_VPR128.16B[48,8] | TMPQ1[48,8];
-	Rd_VPR128.16B[56,8] = Rn_VPR128.16B[56,8] | TMPQ1[56,8];
-	Rd_VPR128.16B[64,8] = Rn_VPR128.16B[64,8] | TMPQ1[64,8];
-	Rd_VPR128.16B[72,8] = Rn_VPR128.16B[72,8] | TMPQ1[72,8];
-	Rd_VPR128.16B[80,8] = Rn_VPR128.16B[80,8] | TMPQ1[80,8];
-	Rd_VPR128.16B[88,8] = Rn_VPR128.16B[88,8] | TMPQ1[88,8];
-	Rd_VPR128.16B[96,8] = Rn_VPR128.16B[96,8] | TMPQ1[96,8];
-	Rd_VPR128.16B[104,8] = Rn_VPR128.16B[104,8] | TMPQ1[104,8];
-	Rd_VPR128.16B[112,8] = Rn_VPR128.16B[112,8] | TMPQ1[112,8];
-	Rd_VPR128.16B[120,8] = Rn_VPR128.16B[120,8] | TMPQ1[120,8];
+	# simd infix TMPQ1 = Rm_VPR128.16B ^ Ra_VPR128.16B on lane size 1
+	TMPQ1[0,8] = Rm_VPR128.16B[0,8] ^ Ra_VPR128.16B[0,8];
+	TMPQ1[8,8] = Rm_VPR128.16B[8,8] ^ Ra_VPR128.16B[8,8];
+	TMPQ1[16,8] = Rm_VPR128.16B[16,8] ^ Ra_VPR128.16B[16,8];
+	TMPQ1[24,8] = Rm_VPR128.16B[24,8] ^ Ra_VPR128.16B[24,8];
+	TMPQ1[32,8] = Rm_VPR128.16B[32,8] ^ Ra_VPR128.16B[32,8];
+	TMPQ1[40,8] = Rm_VPR128.16B[40,8] ^ Ra_VPR128.16B[40,8];
+	TMPQ1[48,8] = Rm_VPR128.16B[48,8] ^ Ra_VPR128.16B[48,8];
+	TMPQ1[56,8] = Rm_VPR128.16B[56,8] ^ Ra_VPR128.16B[56,8];
+	TMPQ1[64,8] = Rm_VPR128.16B[64,8] ^ Ra_VPR128.16B[64,8];
+	TMPQ1[72,8] = Rm_VPR128.16B[72,8] ^ Ra_VPR128.16B[72,8];
+	TMPQ1[80,8] = Rm_VPR128.16B[80,8] ^ Ra_VPR128.16B[80,8];
+	TMPQ1[88,8] = Rm_VPR128.16B[88,8] ^ Ra_VPR128.16B[88,8];
+	TMPQ1[96,8] = Rm_VPR128.16B[96,8] ^ Ra_VPR128.16B[96,8];
+	TMPQ1[104,8] = Rm_VPR128.16B[104,8] ^ Ra_VPR128.16B[104,8];
+	TMPQ1[112,8] = Rm_VPR128.16B[112,8] ^ Ra_VPR128.16B[112,8];
+	TMPQ1[120,8] = Rm_VPR128.16B[120,8] ^ Ra_VPR128.16B[120,8];
+	# simd infix Rd_VPR128.16B = Rn_VPR128.16B ^ TMPQ1 on lane size 1
+	Rd_VPR128.16B[0,8] = Rn_VPR128.16B[0,8] ^ TMPQ1[0,8];
+	Rd_VPR128.16B[8,8] = Rn_VPR128.16B[8,8] ^ TMPQ1[8,8];
+	Rd_VPR128.16B[16,8] = Rn_VPR128.16B[16,8] ^ TMPQ1[16,8];
+	Rd_VPR128.16B[24,8] = Rn_VPR128.16B[24,8] ^ TMPQ1[24,8];
+	Rd_VPR128.16B[32,8] = Rn_VPR128.16B[32,8] ^ TMPQ1[32,8];
+	Rd_VPR128.16B[40,8] = Rn_VPR128.16B[40,8] ^ TMPQ1[40,8];
+	Rd_VPR128.16B[48,8] = Rn_VPR128.16B[48,8] ^ TMPQ1[48,8];
+	Rd_VPR128.16B[56,8] = Rn_VPR128.16B[56,8] ^ TMPQ1[56,8];
+	Rd_VPR128.16B[64,8] = Rn_VPR128.16B[64,8] ^ TMPQ1[64,8];
+	Rd_VPR128.16B[72,8] = Rn_VPR128.16B[72,8] ^ TMPQ1[72,8];
+	Rd_VPR128.16B[80,8] = Rn_VPR128.16B[80,8] ^ TMPQ1[80,8];
+	Rd_VPR128.16B[88,8] = Rn_VPR128.16B[88,8] ^ TMPQ1[88,8];
+	Rd_VPR128.16B[96,8] = Rn_VPR128.16B[96,8] ^ TMPQ1[96,8];
+	Rd_VPR128.16B[104,8] = Rn_VPR128.16B[104,8] ^ TMPQ1[104,8];
+	Rd_VPR128.16B[112,8] = Rn_VPR128.16B[112,8] ^ TMPQ1[112,8];
+	Rd_VPR128.16B[120,8] = Rn_VPR128.16B[120,8] ^ TMPQ1[120,8];
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
@@ -7368,11 +7368,7 @@ is b_31=0 & b_30=1 & b_2129=0b001110010 & b_1015=0b001101 & Rd_VPR128.8H & Rn_VP
 :fmax Rd_FPR64, Rn_FPR64, Rm_FPR64
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0x4 & b_1011=2 & Rn_FPR64 & Rd_FPR64 & Zd
 {
-	Rd_FPR64 = Rn_FPR64;
-	zext_zd(Zd); # zero upper 24 bytes of Zd
-	local tmp1:1 = Rn_FPR64 f> Rm_FPR64;
-	if (tmp1) goto inst_next;
-	Rd_FPR64 = Rm_FPR64;
+	conditionalAssign(Rd_FPR64, Rn_FPR64 f> Rm_FPR64, Rn_FPR64, Rm_FPR64);
 	zext_zd(Zd); # zero upper 24 bytes of Zd
 }
 
@@ -7385,11 +7381,8 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0
 :fmax Rd_FPR32, Rn_FPR32, Rm_FPR32
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0x4 & b_1011=2 & Rn_FPR32 & Rd_FPR32 & Zd
 {
-	Rd_FPR32 = Rn_FPR32;
-	zext_zs(Zd); # zero upper 28 bytes of Zd
-	local tmp1:1 = Rn_FPR32 f> Rm_FPR32;
-	if (tmp1) goto inst_next;
 	Rd_FPR32 = Rm_FPR32;
+	conditionalAssign(Rd_FPR32, Rn_FPR32 f> Rm_FPR32, Rn_FPR32, Rm_FPR32);
 	zext_zs(Zd); # zero upper 28 bytes of Zd
 }
 
@@ -7401,11 +7394,7 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0
 :fmax Rd_FPR16, Rn_FPR16, Rm_FPR16
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=3 & b_2121=1 & Rm_FPR16 & b_1215=0x4 & b_1011=2 & Rn_FPR16 & Rd_FPR16 & Zd
 {
-	Rd_FPR16 = Rn_FPR16;
-	zext_zh(Zd); # zero upper 30 bytes of Zd
-	local tmp1:1 = Rn_FPR16 f> Rm_FPR16;
-	if (tmp1) goto inst_next;
-	Rd_FPR16 = Rm_FPR16;
+	conditionalAssign(Rd_FPR16, Rn_FPR16 f> Rm_FPR16, Rn_FPR16, Rm_FPR16);
 	zext_zh(Zd);# zero upper 30 bytes of Zd
 }
 
@@ -7475,11 +7464,7 @@ is b_31=0 & b_30=1 & b_2129=0b001110010 & b_1015=0b000001 & Rd_VPR128.8H & Rn_VP
 :fmaxnm Rd_FPR64, Rn_FPR64, Rm_FPR64
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0x6 & b_1011=2 & Rn_FPR64 & Rd_FPR64 & Zd
 {
-	Rd_FPR64 = Rn_FPR64;
-	zext_zd(Zd); # zero upper 24 bytes of Zd
-	local tmp1:1 = Rn_FPR64 f> Rm_FPR64;
-	if (tmp1) goto inst_next;
-	Rd_FPR64 = Rm_FPR64;
+	conditionalAssign(Rd_FPR64, Rn_FPR64 f> Rm_FPR64, Rn_FPR64, Rm_FPR64);
 	zext_zd(Zd); # zero upper 24 bytes of Zd
 }
 
@@ -7492,11 +7477,7 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0
 :fmaxnm Rd_FPR32, Rn_FPR32, Rm_FPR32
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0x6 & b_1011=2 & Rn_FPR32 & Rd_FPR32 & Zd
 {
-	Rd_FPR32 = Rn_FPR32;
-	zext_zs(Zd); # zero upper 28 bytes of Zd
-	local tmp1:1 = Rn_FPR32 f> Rm_FPR32;
-	if (tmp1) goto inst_next;
-	Rd_FPR32 = Rm_FPR32;
+	conditionalAssign(Rd_FPR32, Rn_FPR32 f> Rm_FPR32, Rn_FPR32, Rm_FPR32);
 	zext_zs(Zd); # zero upper 28 bytes of Zd
 }
 
@@ -7509,11 +7490,7 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0
 :fmaxnm Rd_FPR16, Rn_FPR16, Rm_FPR16
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=3 & b_2121=1 & Rm_FPR16 & b_1215=0x6 & b_1011=2 & Rn_FPR16 & Rd_FPR16 & Zd
 {
-	Rd_FPR16 = Rn_FPR16;
-	zext_zh(Zd); # zero upper 30 bytes of Zd
-	local tmp1:1 = Rn_FPR16 f> Rm_FPR16;
-	if (tmp1) goto inst_next;
-	Rd_FPR16 = Rm_FPR16;
+	conditionalAssign(Rd_FPR16, Rn_FPR16 f> Rm_FPR16, Rn_FPR16, Rm_FPR16);
 	zext_zh(Zd); # zero upper 30 bytes of Zd
 }
 
@@ -7834,11 +7811,7 @@ is b_31=0 & b_30=1 & b_2129=0b001110110 & b_1015=0b001101 & Rd_VPR128.8H & Rn_VP
 :fmin Rd_FPR64, Rn_FPR64, Rm_FPR64
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0x5 & b_1011=2 & Rn_FPR64 & Rd_FPR64 & Zd
 {
-	Rd_FPR64 = Rn_FPR64;
-	zext_zd(Zd); # zero upper 24 bytes of Zd
-	local tmp1:1 = Rn_FPR64 f<= Rm_FPR64;
-	if (tmp1) goto inst_next;
-	Rd_FPR64 = Rm_FPR64;
+	conditionalAssign(Rd_FPR64, Rn_FPR64 f< Rm_FPR64, Rn_FPR64, Rm_FPR64);
 	zext_zd(Zd); # zero upper 24 bytes of Zd
 }
 
@@ -7850,11 +7823,7 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0
 :fmin Rd_FPR32, Rn_FPR32, Rm_FPR32
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0x5 & b_1011=2 & Rn_FPR32 & Rd_FPR32 & Zd
 {
-	Rd_FPR32 = Rn_FPR32;
-	zext_zs(Zd); # zero upper 28 bytes of Zd
-	local tmp1:1 = Rn_FPR32 f<= Rm_FPR32;
-	if (tmp1) goto inst_next;
-	Rd_FPR32 = Rm_FPR32;
+	conditionalAssign(Rd_FPR32, Rn_FPR32 f< Rm_FPR32, Rn_FPR32, Rm_FPR32);
 	zext_zs(Zd); # zero upper 28 bytes of Zd
 }
 
@@ -7866,11 +7835,7 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0
 :fmin Rd_FPR16, Rn_FPR16, Rm_FPR16
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=3 & b_2121=1 & Rm_FPR16 & b_1215=0x5 & b_1011=2 & Rn_FPR16 & Rd_FPR16 & Zd
 {
-	Rd_FPR16 = Rn_FPR16;
-	zext_zh(Zd); # zero upper 30 bytes of Zd
-	local tmp1:1 = Rn_FPR16 f<= Rm_FPR16;
-	if (tmp1) goto inst_next;
-	Rd_FPR16 = Rm_FPR16;
+	conditionalAssign(Rd_FPR16, Rn_FPR16 f< Rm_FPR16, Rn_FPR16, Rm_FPR16);
 	zext_zh(Zd);# zero upper 30 bytes of Zd
 }
 
@@ -7939,7 +7904,8 @@ is b_31=0 & b_30=1 & b_2129=0b001110110 & b_1015=0b000001 & Rd_VPR128.8H & Rn_VP
 :fminnm Rd_FPR64, Rn_FPR64, Rm_FPR64
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0x7 & b_1011=2 & Rn_FPR64 & Rd_FPR64 & Zd
 {
-	Rd_FPR64 = NEON_fminnm(Rn_FPR64, Rm_FPR64);
+	conditionalAssign(Rd_FPR64, Rn_FPR64 f< Rm_FPR64, Rn_FPR64, Rm_FPR64);
+	zext_zd(Zd); # zero upper 24 bytes of Zd
 }
 
 # C7.2.114 FMINNM (scalar) page C7-2274 line 132998 MATCH x1e207800/mask=xff20fc00
@@ -7950,7 +7916,8 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=1 & b_2121=1 & Rm_FPR64 & b_1215=0
 :fminnm Rd_FPR32, Rn_FPR32, Rm_FPR32
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0x7 & b_1011=2 & Rn_FPR32 & Rd_FPR32 & Zd
 {
-	Rd_FPR32 = NEON_fminnm(Rn_FPR32, Rm_FPR32);
+	conditionalAssign(Rd_FPR32, Rn_FPR32 f< Rm_FPR32, Rn_FPR32, Rm_FPR32);
+	zext_zs(Zd); # zero upper 28 bytes of Zd
 }
 
 # C7.2.114 FMINNM (scalar) page C7-2274 line 132998 MATCH x1e207800/mask=xff20fc00
@@ -7961,7 +7928,8 @@ is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=0 & b_2121=1 & Rm_FPR32 & b_1215=0
 :fminnm Rd_FPR16, Rn_FPR16, Rm_FPR16
 is m=0 & b_3030=0 & s=0 & b_2428=0x1e & ftype=3 & b_2121=1 & Rm_FPR16 & b_1215=0x7 & b_1011=2 & Rn_FPR16 & Rd_FPR16 & Zd
 {
-	Rd_FPR16 = NEON_fminnm(Rn_FPR16, Rm_FPR16);
+	conditionalAssign(Rd_FPR16, Rn_FPR16 f< Rm_FPR16, Rn_FPR16, Rm_FPR16);
+	zext_zh(Zd); # zero upper 30 bytes of Zd
 }
 
 # C7.2.115 FMINNMP (scalar) page C7-2276 line 133108 MATCH x7eb0c800/mask=xffbffc00
@@ -13617,11 +13585,11 @@ is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_2121=1 & Rm_VPR128.8H
 is b_2131=0b11001110011 & b_1015=0b100011 & Rd_VPR128.2D & Rn_VPR128.2D & Rm_VPR128.2D & Zd
 {
 	# simd infix TMPQ1 = Rm_VPR128.2D << 1:8 on lane size 8
-	TMPQ1[0,64] = Rm_VPR128.2D[0,64] << 1:8;
-	TMPQ1[64,64] = Rm_VPR128.2D[64,64] << 1:8;
-	# simd infix Rd_VPR128.2D = Rn_VPR128.2D | TMPQ1 on lane size 8
-	Rd_VPR128.2D[0,64] = Rn_VPR128.2D[0,64] | TMPQ1[0,64];
-	Rd_VPR128.2D[64,64] = Rn_VPR128.2D[64,64] | TMPQ1[64,64];
+	TMPQ1[0,64] = Rm_VPR128.2D[0,64] << 1 | (Rm_VPR128.2D[0,64]  >> 63);
+	TMPQ1[64,64] = Rm_VPR128.2D[64,64] << 1 | (Rm_VPR128.2D[64,64]  >> 63);
+	# simd infix Rd_VPR128.2D = Rn_VPR128.2D ^ TMPQ1 on lane size 8
+	Rd_VPR128.2D[0,64] = Rn_VPR128.2D[0,64] ^ TMPQ1[0,64];
+	Rd_VPR128.2D[64,64] = Rn_VPR128.2D[64,64] ^ TMPQ1[64,64];
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
@@ -30741,13 +30709,14 @@ is b_3131=0 & q=1 & b_2429=0xe & advSIMD3.size=1 & b_2121=0 & Rm_VPR128.8H & b_1
 :xar Rd_VPR128.2D, Rn_VPR128.2D, Rm_VPR128.2D, LSB_bitfield64_imm
 is b_2131=0b11001110100 & Rd_VPR128.2D & Rn_VPR128.2D & Rm_VPR128.2D & LSB_bitfield64_imm & Zd
 {
-	# simd infix TMPQ1 = Rn_VPR128.2D | Rm_VPR128.2D on lane size 8
-	TMPQ1[0,64] = Rn_VPR128.2D[0,64] | Rm_VPR128.2D[0,64];
-	TMPQ1[64,64] = Rn_VPR128.2D[64,64] | Rm_VPR128.2D[64,64];
+	# simd infix TMPQ1 = Rn_VPR128.2D ^ Rm_VPR128.2D on lane size 8
+	TMPQ1[0,64] = Rn_VPR128.2D[0,64] ^ Rm_VPR128.2D[0,64];
+	TMPQ1[64,64] = Rn_VPR128.2D[64,64] ^ Rm_VPR128.2D[64,64];
 	local tmp2:8 = LSB_bitfield64_imm;
+	local tmp2r = 64-tmp2;
 	# simd infix Rd_VPR128.2D = TMPQ1 >> tmp2 on lane size 8
-	Rd_VPR128.2D[0,64] = TMPQ1[0,64] >> tmp2;
-	Rd_VPR128.2D[64,64] = TMPQ1[64,64] >> tmp2;
+	Rd_VPR128.2D[0,64] = (TMPQ1[0,64] >> tmp2) | (TMPQ1[0,64] << tmp2r);
+	Rd_VPR128.2D[64,64] =  (TMPQ1[64,64] >> tmp2) | (TMPQ1[64,64] << tmp2r);
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
